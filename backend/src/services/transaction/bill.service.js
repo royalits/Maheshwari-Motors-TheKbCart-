@@ -1527,6 +1527,20 @@ class BillService {
     );
 
     for (const [, group] of groups) {
+      const groupTotal = this._roundNetAmount(
+        group.auto_bill_items.reduce(
+          (sum, item) => sum + (item.amount || 0),
+          0,
+        ),
+      );
+      if (group.auto_bill_items.length > 0 && groupTotal < 0) {
+        throw ApiError.badRequest(
+          "Cannot convert challans where a GST or Non-GST bill total becomes negative",
+        );
+      }
+    }
+
+    for (const [, group] of groups) {
       const groupChallanIds = [...group.source_challan_ids];
       const totalAmount = this._roundNetAmount(
         group.auto_bill_items.reduce(

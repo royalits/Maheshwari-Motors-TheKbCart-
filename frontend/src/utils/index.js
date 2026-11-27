@@ -44,6 +44,7 @@ export {
   round2,
   roundNetAmount,
   calculateLineItemAmounts,
+  validateAdjustmentLines,
 } from './billCalculation';
 
 export const generateInvoiceNumber = (firmCode, series, number) => {

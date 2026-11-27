@@ -45,6 +45,7 @@ import {
   round2,
   roundNetAmount,
   calculateLineItemAmounts,
+  validateAdjustmentLines,
 } from "../../utils/billCalculation";
 
 import useFirmBranding from "../../hooks/useFirmBranding";
@@ -1639,7 +1640,7 @@ const BillForm = () => {
   const autoDiscountFields = new Set(["disPercent", "spDis", "dis3"]);
   const itemNumberRules = {
     pcs: { label: "PCS", integer: true, required: true, allowNegative: true },
-    rate: { label: "Rate (₹)", min: 0, required: true },
+    rate: { label: "Rate (₹)", required: true, allowNegative: true },
     disPercent: { label: "Disc (%)", min: 0, max: 100 },
     spDis: { label: "SP Disc (%)", min: 0, max: 100 },
     itemDiscount: { label: "Item Disc (%)", min: 0, max: 100 },
@@ -1692,72 +1693,33 @@ const BillForm = () => {
   };
 
   const validateNegativeItemRows = (items, detailsMap) => {
-    const quantityByItem = new Map();
-    for (const rowId of items) {
-      const details = detailsMap[rowId] || {};
-      const baseItemId = getRowBaseItemId(rowId, detailsMap);
-      const quantity = Number(details.pcs);
-      if (!baseItemId || !Number.isFinite(quantity)) continue;
-      if (!quantityByItem.has(baseItemId)) {
-        quantityByItem.set(baseItemId, { positive: 0, negative: 0, name: "" });
-      }
-      const entry = quantityByItem.get(baseItemId);
-      if (!entry.name) {
-        entry.name =
-          details.itemName ||
-          getLoadedItemByRowId(rowId, detailsMap)?.name ||
-          baseItemId;
-      }
-      if (quantity > 0) entry.positive += quantity;
-      if (quantity < 0) entry.negative += Math.abs(quantity);
-    }
-
-    for (const entry of quantityByItem.values()) {
-      if (entry.negative <= 0) continue;
-      if (entry.positive <= 0) {
-        return `${entry.name} negative PCS needs positive PCS row`;
-      }
-      if (entry.negative > entry.positive) {
-        return `${entry.name} negative PCS cannot exceed positive PCS`;
-      }
-    }
-    return "";
-  };
-
-  const pruneInvalidNegativeRows = (items, detailsMap) => {
-    const quantityByItem = new Map();
-    for (const rowId of items) {
-      const baseItemId = getRowBaseItemId(rowId, detailsMap);
-      const quantity = Number(detailsMap[rowId]?.pcs);
-      if (!baseItemId || !Number.isFinite(quantity)) continue;
-      if (!quantityByItem.has(baseItemId)) {
-        quantityByItem.set(baseItemId, { positive: 0, negative: 0 });
-      }
-      const entry = quantityByItem.get(baseItemId);
-      if (quantity > 0) entry.positive += quantity;
-      if (quantity < 0) entry.negative += Math.abs(quantity);
-    }
-
-    const invalidItemIds = new Set(
-      [...quantityByItem.entries()]
-        .filter(
-          ([, entry]) => entry.negative > 0 && entry.negative > entry.positive,
-        )
-        .map(([itemId]) => itemId),
+    const netAmount = roundNetAmount(
+      items.reduce((total, rowId) => {
+        const d = detailsMap[rowId] || {};
+        const parsedPcs = parseFloat(d.pcs);
+        const pcs = Number.isFinite(parsedPcs) ? parsedPcs : 1;
+        const rate = parseFloat(d.rate || 0);
+        const { amount } = calculateLineItemAmounts({
+          pcs,
+          rate,
+          disPercent: parseFloat(d.disPercent || 0),
+          spDis: parseFloat(d.spDis || 0),
+          dis3: parseFloat(d.dis3 || 0),
+          itemDiscount: parseFloat(d.itemDiscount || 0),
+          itemDis2: parseFloat(d.itemDis2 || 0),
+          gstPercent: parseFloat(d.gstPercent || 0),
+          itemType: normalizeTypeValue(d.type, effectiveGstType),
+        });
+        return total + amount;
+      }, 0),
     );
-    if (invalidItemIds.size === 0) return { items, itemDetails: detailsMap };
-
-    const nextItems = items.filter((rowId) => {
-      const quantity = Number(detailsMap[rowId]?.pcs);
-      const baseItemId = getRowBaseItemId(rowId, detailsMap);
-      return !(quantity < 0 && invalidItemIds.has(baseItemId));
-    });
-    const nextItemDetails = { ...detailsMap };
-    for (const rowId of items) {
-      if (!nextItems.includes(rowId)) delete nextItemDetails[rowId];
-    }
-    return { items: nextItems, itemDetails: nextItemDetails };
+    return validateAdjustmentLines(items, detailsMap, netAmount);
   };
+
+  const pruneInvalidNegativeRows = (items, detailsMap) => ({
+    items,
+    itemDetails: detailsMap,
+  });
 
   const validateBillNumbers = () => {
     const transportError = validateNumberInput(bill.transportCharge, {
@@ -4618,14 +4580,12 @@ const BillForm = () => {
           const fallbackRate = isSupplier ?
             (item?.purchase_rate ?? item?.purchaseRate ?? item?.amount ?? 0)
           : (item?.sale_rate ?? item?.amount ?? 0);
-          const resolvedRate = Math.max(
-            0,
-            parseFloat(
-              details.rate !== undefined && details.rate !== "" ?
-                details.rate
-              : fallbackRate,
-            ),
+          const rawRate = parseFloat(
+            details.rate !== undefined && details.rate !== "" ?
+              details.rate
+            : fallbackRate,
           );
+          const resolvedRate = Number.isFinite(rawRate) ? rawRate : 0;
           return {
             item_id: baseItemId,
             quantity: parseFloat(details.pcs || 1),

@@ -316,7 +316,9 @@ class ChallanService {
       if (quantity === 0) {
         throw ApiError.badRequest(`items[${index}].quantity cannot be zero`);
       }
-      const rate = toNumber(rateInput, `items[${index}].rate`);
+      const rate = toNumber(rateInput, `items[${index}].rate`, {
+        allowNegative: true,
+      });
       const discountPercent = toNumber(
         discountInput,
         `items[${index}].discount`,
@@ -412,29 +414,13 @@ class ChallanService {
   }
 
   _validateNegativeItemQuantities(items = []) {
-    const quantityByItem = new Map();
-    for (const item of items) {
-      const itemId = String(item.item_id || "");
-      if (!itemId) continue;
-      if (!quantityByItem.has(itemId)) {
-        quantityByItem.set(itemId, { positive: 0, negative: 0 });
-      }
-      const entry = quantityByItem.get(itemId);
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index] || {};
       const quantity = Number(item.quantity || 0);
-      if (quantity > 0) entry.positive += quantity;
-      if (quantity < 0) entry.negative += Math.abs(quantity);
-    }
-
-    for (const [itemId, entry] of quantityByItem.entries()) {
-      if (entry.negative <= 0) continue;
-      if (entry.positive <= 0) {
+      const rate = Number(item.rate || 0);
+      if (quantity < 0 && rate < 0) {
         throw ApiError.badRequest(
-          `Negative PCS for item ${itemId} needs a positive PCS row`,
-        );
-      }
-      if (entry.negative > entry.positive) {
-        throw ApiError.badRequest(
-          `Negative PCS for item ${itemId} cannot exceed positive PCS`,
+          `items[${index}] cannot have both negative quantity and negative rate`,
         );
       }
     }
@@ -469,12 +455,12 @@ class ChallanService {
 
     const gross_total =
       grossTotalInput !== undefined ?
-        toNumber(grossTotalInput, "gross_total")
+        toNumber(grossTotalInput, "gross_total", { allowNegative: true })
       : fallback.gross_total;
 
     const sub_total =
       subTotalInput !== undefined ?
-        toNumber(subTotalInput, "sub_total")
+        toNumber(subTotalInput, "sub_total", { allowNegative: true })
       : fallback.sub_total;
 
     const discount =
@@ -484,14 +470,19 @@ class ChallanService {
 
     const amount =
       amountInput !== undefined ?
-        toNumber(amountInput, "amount")
+        toNumber(amountInput, "amount", { min: 0 })
       : fallback.amount;
+
+    const roundedNet = this._roundNetAmount(amount);
+    if (roundedNet < 0) {
+      throw ApiError.badRequest("Net amount cannot be negative");
+    }
 
     return {
       gross_total: this._round(gross_total),
       sub_total: this._round(sub_total),
       discount: this._round(discount),
-      amount: this._roundNetAmount(amount),
+      amount: roundedNet,
     };
   }
 

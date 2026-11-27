@@ -63,3 +63,25 @@ export const calculateLineItemAmounts = ({
     amount,
   };
 };
+
+/**
+ * Validate signed adjustment rows (allowing minus qty or minus rate individually,
+ * while preventing double negatives and negative net totals).
+ */
+export const validateAdjustmentLines = (items = [], detailsMap = {}, netAmount = 0) => {
+  for (const rowId of items) {
+    const details = detailsMap[rowId] || {};
+    const pcs = Number(details.pcs);
+    const rate = Number(details.rate);
+    if (Number.isFinite(pcs) && pcs === 0) {
+      return "PCS cannot be zero";
+    }
+    if (Number.isFinite(pcs) && Number.isFinite(rate) && pcs < 0 && rate < 0) {
+      return "Qty and Rate cannot both be negative on the same row";
+    }
+  }
+  if (Number(netAmount) < 0) {
+    return "Net Amount cannot be negative";
+  }
+  return "";
+};

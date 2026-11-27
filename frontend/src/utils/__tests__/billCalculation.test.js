@@ -3,6 +3,7 @@ import {
   round2,
   roundNetAmount,
   calculateLineItemAmounts,
+  validateAdjustmentLines,
 } from "../billCalculation";
 
 describe("billCalculation", () => {
@@ -46,5 +47,72 @@ describe("billCalculation", () => {
     expect(line.gstAmount).toBe(17.01);
     expect(line.amount).toBe(111.51);
     expect(roundNetAmount(line.amount)).toBe(112);
+  });
+
+  it("handles negative qty and negative rate adjustment calculations cleanly", () => {
+    const negQtyLine = calculateLineItemAmounts({
+      pcs: -2,
+      rate: 100,
+      dis3: 10,
+      gstPercent: 18,
+      itemType: 1,
+    });
+    expect(negQtyLine.grossAmount).toBe(-200);
+    expect(negQtyLine.taxableAmount).toBe(-190);
+    expect(negQtyLine.gstAmount).toBe(-34.2);
+    expect(negQtyLine.amount).toBe(-224.2);
+
+    const negRateLine = calculateLineItemAmounts({
+      pcs: 1,
+      rate: -50,
+      gstPercent: 18,
+      itemType: 1,
+    });
+    expect(negRateLine.grossAmount).toBe(-50);
+    expect(negRateLine.taxableAmount).toBe(-50);
+    expect(negRateLine.gstAmount).toBe(-9);
+    expect(negRateLine.amount).toBe(-59);
+  });
+
+  it("blocks double-negative rows and negative net bill totals while allowing valid adjustments", () => {
+    expect(
+      validateAdjustmentLines(
+        ["r1", "r2"],
+        { r1: { pcs: 2, rate: 500 }, r2: { pcs: -1, rate: 100 } },
+        900,
+      ),
+    ).toBe("");
+
+    expect(
+      validateAdjustmentLines(
+        ["r1", "r2"],
+        { r1: { pcs: 1, rate: 500 }, r2: { pcs: 1, rate: -100 } },
+        400,
+      ),
+    ).toBe("");
+
+    expect(
+      validateAdjustmentLines(
+        ["r1"],
+        { r1: { pcs: -1, rate: -100 } },
+        100,
+      ),
+    ).toMatch(/cannot both be negative/i);
+
+    expect(
+      validateAdjustmentLines(
+        ["r1"],
+        { r1: { pcs: 0, rate: 100 } },
+        0,
+      ),
+    ).toMatch(/cannot be zero/i);
+
+    expect(
+      validateAdjustmentLines(
+        ["r1"],
+        { r1: { pcs: -1, rate: 100 } },
+        -100,
+      ),
+    ).toMatch(/cannot be negative/i);
   });
 });
