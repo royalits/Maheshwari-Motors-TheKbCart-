@@ -1,0 +1,65 @@
+/**
+ * Symmetrically round a numeric value to 2 decimal places (paise precision),
+ * matching backend calculation precision so line totals stay consistent.
+ */
+export const round2 = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num === 0) return 0;
+  return (
+    (Math.sign(num) * Math.round((Math.abs(num) + Number.EPSILON) * 100)) / 100
+  );
+};
+
+/**
+ * Standard accounting round-off to the nearest rupee (.01-.49 down, .50-.99 up).
+ * First normalizes to 2 decimals so binary float noise never bumps the net amount by 1 rupee.
+ */
+export const roundNetAmount = (value) => {
+  const num = round2(value);
+  if (num === 0) return 0;
+  return Math.sign(num) * Math.round(Math.abs(num));
+};
+
+/**
+ * Compute per-line billing amounts to 2 decimal places, keeping discounts,
+ * taxable value, GST, and line total aligned with backend challan/bill services.
+ */
+export const calculateLineItemAmounts = ({
+  pcs = 1,
+  rate = 0,
+  disPercent = 0,
+  spDis = 0,
+  dis3 = 0,
+  itemDiscount = 0,
+  itemDis2 = 0,
+  gstPercent = 0,
+  itemType = 1,
+} = {}) => {
+  const grossRaw = pcs * rate;
+  const discountSign = grossRaw < 0 ? -1 : 1;
+  const afterDiscount = grossRaw - (grossRaw * disPercent) / 100;
+  const afterSpecialDiscount = afterDiscount - (afterDiscount * spDis) / 100;
+  const signedFlatDiscount = discountSign * dis3;
+  const afterFlatDiscount = afterSpecialDiscount - signedFlatDiscount;
+  const afterItemDiscount =
+    afterFlatDiscount - (afterFlatDiscount * itemDiscount) / 100;
+  const taxableRaw = afterItemDiscount - (afterItemDiscount * itemDis2) / 100;
+
+  const grossAmount = round2(grossRaw);
+  const discountAmount = round2(grossRaw - afterDiscount);
+  const totalDiscount = round2(grossRaw - taxableRaw);
+  const taxableAmount = round2(taxableRaw);
+  const gstAmount = round2(
+    itemType === 1 ? (taxableAmount * gstPercent) / 100 : 0,
+  );
+  const amount = round2(taxableAmount + gstAmount);
+
+  return {
+    grossAmount,
+    discountAmount,
+    totalDiscount,
+    taxableAmount,
+    gstAmount,
+    amount,
+  };
+};

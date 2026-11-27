@@ -5,18 +5,24 @@ import Item from "../../models/master/item.model.js";
 import Contact from "../../models/master/contact.model.js";
 import Label from "../../models/master/label.model.js";
 import bankService from "../master/bank.service.js";
-import { ApiError, Pagination, toNumber } from "../../utils/index.js";
+import {
+  ApiError,
+  Pagination,
+  round2,
+  roundNetAmount,
+  toNumber,
+} from "../../utils/index.js";
 import { getNextId } from "../../helpers/counter.js";
 import stockService from "../inventory/stock.service.js";
 import { emitChallanUpdate } from "../realtime/socket.service.js";
 
 class ChallanService {
   _round(value) {
-    return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+    return round2(value);
   }
 
   _roundNetAmount(value) {
-    return Math.ceil(Number(value) || 0);
+    return roundNetAmount(value);
   }
 
   _formatChallanNo(sequence) {

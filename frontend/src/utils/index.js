@@ -40,6 +40,12 @@ export const calculateGST = (amount, rate = 18) => {
   };
 };
 
+export {
+  round2,
+  roundNetAmount,
+  calculateLineItemAmounts,
+} from './billCalculation';
+
 export const generateInvoiceNumber = (firmCode, series, number) => {
   return `${firmCode}/${series}/${String(number).padStart(4, '0')}`;
 };

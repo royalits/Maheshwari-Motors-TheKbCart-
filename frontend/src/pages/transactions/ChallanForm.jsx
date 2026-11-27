@@ -31,6 +31,11 @@ import {
   toDisplayDate,
   toISODate,
 } from "../../utils/dateHelpers";
+import {
+  round2,
+  roundNetAmount,
+  calculateLineItemAmounts,
+} from "../../utils/billCalculation";
 
 const ChallanForm = () => {
   const navigate = useNavigate();
@@ -1226,9 +1231,7 @@ const ChallanForm = () => {
   }, [challan.label_id, loadedLabelDiscounts, loadedItems, loadedDiscounts]);
 
   const filteredItems = loadedItems;
-  const round2 = (value) => Number((Number(value) || 0).toFixed(2));
   const round0 = (value) => Math.round(Number(value) || 0);
-  const roundNetAmount = (value) => Math.ceil(Number(value) || 0);
   const numberDraftPattern = /^\d*(?:\.\d*)?$/;
   const signedNumberDraftPattern = /^-?\d*(?:\.\d*)?$/;
   const integerDraftPattern = /^\d*$/;
@@ -1717,23 +1720,24 @@ const ChallanForm = () => {
     );
 
     const dis3 = parseFloat(details.dis3 || 0);
-    const grossRaw = pcs * rate;
-    const discountSign = grossRaw < 0 ? -1 : 1;
-    const afterDiscount = grossRaw - (grossRaw * disPercent) / 100;
-    const afterSpecialDiscount = afterDiscount - (afterDiscount * spDis) / 100;
-    const signedFlatDiscount = discountSign * dis3;
-    const afterFlatDiscount = afterSpecialDiscount - signedFlatDiscount;
-    const afterItemDiscount =
-      afterFlatDiscount - (afterFlatDiscount * itemDiscount) / 100;
-    const taxableRaw = afterItemDiscount - (afterItemDiscount * itemDis2) / 100;
-    const grossAmount = Math.round(grossRaw);
-    const discountAmount = Math.round(grossRaw - afterDiscount);
-    const totalDiscount = Math.round(grossRaw - taxableRaw);
-    const taxableAmount = Math.round(taxableRaw);
-    const gstAmount = Math.round(
-      itemType === 1 ? (taxableAmount * gstPercent) / 100 : 0,
-    );
-    const amount = Math.round(taxableAmount + gstAmount);
+    const {
+      grossAmount,
+      discountAmount,
+      totalDiscount,
+      taxableAmount,
+      gstAmount,
+      amount,
+    } = calculateLineItemAmounts({
+      pcs,
+      rate,
+      disPercent,
+      spDis,
+      dis3,
+      itemDiscount,
+      itemDis2,
+      gstPercent,
+      itemType,
+    });
 
     return {
       grossAmount,

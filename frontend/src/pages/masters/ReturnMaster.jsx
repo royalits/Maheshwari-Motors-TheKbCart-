@@ -25,6 +25,7 @@ import {
   toNumber,
 } from "../../services/apiUtils";
 import { normalizeDisplayDateInput, toDisplayDate } from "../../utils/dateHelpers";
+import { roundNetAmount } from "../../utils/billCalculation";
 import useFirmBranding from "../../hooks/useFirmBranding";
 
 import jsPDF from "jspdf";
@@ -559,7 +560,7 @@ const ReturnMaster = () => {
           );
           const items = hasAnySelected ? nextItems : [createEmptyItem()];
           const recalculatedItems = items.map(calculateItemLine);
-          const totalAmount = Math.ceil(
+          const totalAmount = roundNetAmount(
             recalculatedItems.reduce(
               (sum, item) => sum + toNumber(item.amount, 0),
               0,
@@ -1402,7 +1403,7 @@ const ReturnMaster = () => {
     setFormData((prev) => {
       const nextItems = updater(prev.items.map((item) => ({ ...item })));
       const recalculatedItems = nextItems.map(calculateItemLine);
-      const totalAmount = Math.ceil(
+      const totalAmount = roundNetAmount(
         recalculatedItems.reduce(
           (sum, item) => sum + toNumber(item.amount, 0),
           0,
@@ -2108,7 +2109,7 @@ const ReturnMaster = () => {
               </label>
               <input
                 type="number"
-                value={Math.ceil(toNumber(formData.total_amount, 0))}
+                value={roundNetAmount(toNumber(formData.total_amount, 0))}
                 readOnly
                 className="w-full px-3 py-2 border rounded-md text-sm bg-gray-50"
               />
@@ -2196,7 +2197,7 @@ const ReturnMaster = () => {
                   <div>
                     <div className="text-xs text-gray-500">Total Amount</div>
                     <div className="font-medium text-gray-900">
-                      Rs {Math.ceil(toNumber(data?.total_amount, 0))}
+                      Rs {roundNetAmount(toNumber(data?.total_amount, 0))}
                     </div>
                   </div>
                 </div>

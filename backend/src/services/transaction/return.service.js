@@ -6,7 +6,13 @@ import Transaction from "../../models/transaction/transaction.model.js";
 import Contact from "../../models/master/contact.model.js";
 import Item from "../../models/master/item.model.js";
 import stockService from "../inventory/stock.service.js";
-import { ApiError, Pagination, toNumber } from "../../utils/index.js";
+import {
+  ApiError,
+  Pagination,
+  round2,
+  roundNetAmount,
+  toNumber,
+} from "../../utils/index.js";
 import { getNextId } from "../../helpers/counter.js";
 
 const RETURN_POPULATE = [
@@ -22,7 +28,7 @@ const RETURN_POPULATE = [
 
 class ReturnService {
   _round(value) {
-    return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+    return round2(value);
   }
 
   _getDamageCounts(items = []) {
@@ -376,7 +382,7 @@ class ReturnService {
     }
 
     const processedItems = this._processReturnItems(items, billedItemMap);
-    const totalAmount = Math.ceil(
+    const totalAmount = roundNetAmount(
       processedItems.reduce((sum, i) => sum + i.amount, 0),
     );
 
@@ -533,7 +539,7 @@ class ReturnService {
     }
 
     const processedItems = this._processReturnItems(items, purchasedItemMap);
-    const totalAmount = Math.ceil(
+    const totalAmount = roundNetAmount(
       processedItems.reduce((sum, i) => sum + i.amount, 0),
     );
 

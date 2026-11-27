@@ -7,7 +7,13 @@ import Transport from "../../models/master/transport.model.js";
 import Bank from "../../models/master/bank.model.js";
 import FinancialYear from "../../models/common/financial_year.model.js";
 import stockService from "../inventory/stock.service.js";
-import { ApiError, Pagination, toNumber } from "../../utils/index.js";
+import {
+  ApiError,
+  Pagination,
+  round2,
+  roundNetAmount,
+  toNumber,
+} from "../../utils/index.js";
 import { convertQueryParamIds } from "../../utils/queryParamConverter.js";
 import { getNextId } from "../../helpers/counter.js";
 import { emitChallanUpdate } from "../realtime/socket.service.js";
@@ -263,11 +269,11 @@ class BillService {
   }
 
   _round(value) {
-    return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+    return round2(value);
   }
 
   _roundNetAmount(value) {
-    return Math.ceil(Number(value) || 0);
+    return roundNetAmount(value);
   }
 
   _resolvePaymentStatus(
