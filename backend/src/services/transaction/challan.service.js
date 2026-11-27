@@ -516,6 +516,7 @@ class ChallanService {
     }
 
     filter.converted_to_bill = false;
+    filter.stock_context = { $ne: "bill" };
 
     const result = await Pagination.paginate(Challan, filter, {
       ...query,

@@ -690,13 +690,21 @@ class BillService {
       .map(String);
     if (!challanIds.length) return;
 
-    const otherBills = await Bill.find({
-      _id: { $ne: bill._id },
-      user_id: userId,
-      challan_ids: { $in: challanIds },
-    })
-      .select("_id challan_ids")
-      .lean();
+    const [otherBills, linkedChallans] = await Promise.all([
+      Bill.find({
+        _id: { $ne: bill._id },
+        user_id: userId,
+        challan_ids: { $in: challanIds },
+      })
+        .select("_id challan_ids")
+        .lean(),
+      Challan.find({
+        _id: { $in: challanIds },
+        user_id: userId,
+      })
+        .select("_id stock_context")
+        .lean(),
+    ]);
 
     const fallbackBillByChallan = new Map();
     for (const otherBill of otherBills) {
@@ -708,9 +716,22 @@ class BillService {
       }
     }
 
-    const bulkOps = challanIds.map((challanId) => {
+    const stockContextById = new Map(
+      linkedChallans.map((c) => [String(c._id), c.stock_context]),
+    );
+    const orphanBillChallanIds = [];
+    const bulkOps = [];
+
+    for (const challanId of challanIds) {
       const fallbackBillId = fallbackBillByChallan.get(challanId) || null;
-      return {
+      // Internal bill-backing challans (stock_context === "bill") must not leak back
+      // into the standalone Challan List once no Bill references them.
+      if (!fallbackBillId && stockContextById.get(challanId) === "bill") {
+        orphanBillChallanIds.push(challanId);
+        continue;
+      }
+
+      bulkOps.push({
         updateOne: {
           filter: { _id: challanId, user_id: userId },
           update: {
@@ -720,11 +741,21 @@ class BillService {
             },
           },
         },
-      };
-    });
+      });
+    }
 
-    if (bulkOps.length) await Challan.bulkWrite(bulkOps, { ordered: false });
-    emitChallanUpdate(userId, "restored", { challan_ids: challanIds });
+    if (orphanBillChallanIds.length) {
+      await Challan.deleteMany({
+        _id: { $in: orphanBillChallanIds },
+        user_id: userId,
+      });
+      emitChallanUpdate(userId, "deleted", { challan_ids: orphanBillChallanIds });
+    }
+
+    if (bulkOps.length) {
+      await Challan.bulkWrite(bulkOps, { ordered: false });
+      emitChallanUpdate(userId, "restored", { challan_ids: challanIds });
+    }
   }
 
   async _reverseAndDeleteLinkedChallans(bill, userId) {
@@ -2297,17 +2328,29 @@ class BillService {
       );
 
       // Fallback for older records where linked challans may not match bill_id.
-      if (reversedCount === 0) {
+      if (reversedCount === 0 && Array.isArray(bill.challan_ids) && bill.challan_ids.length > 0) {
+        const deletedInternal = await Challan.deleteMany({
+          _id: { $in: bill.challan_ids },
+          user_id: userId,
+          stock_context: "bill",
+        });
         await Challan.updateMany(
-          { _id: { $in: bill.challan_ids } },
+          { _id: { $in: bill.challan_ids }, user_id: userId, stock_context: { $ne: "bill" } },
           { converted_to_bill: false, bill_id: null },
         );
-        emitChallanUpdate(userId, "restored", {
+        emitChallanUpdate(userId, deletedInternal.deletedCount > 0 ? "deleted" : "restored", {
           challan_ids: bill.challan_ids,
           converted_to_bill: false,
         });
       }
     }
+
+    // Remove any remaining internal bill-backing challans still pointing to this bill.
+    await Challan.deleteMany({
+      bill_id: bill._id,
+      user_id: userId,
+      stock_context: "bill",
+    });
 
     await Bill.findByIdAndDelete(billId);
   }

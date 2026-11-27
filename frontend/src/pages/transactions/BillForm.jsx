@@ -4706,7 +4706,14 @@ const BillForm = () => {
         const challanRes = await api.post("/challans", challanPayload);
         const challanId = challanRes.data?.data?._id;
         if (!challanId) throw new Error("Failed to create challan");
-        await api.post("/bills", { ...billPayload, challan_ids: [challanId] });
+        try {
+          await api.post("/bills", { ...billPayload, challan_ids: [challanId] });
+        } catch (billCreateError) {
+          // Roll back the temporary bill-backing challan so a failed bill save does not
+          // leave an orphaned challan blocking future item deletion.
+          await api.delete(`/challans/${challanId}`).catch(() => {});
+          throw billCreateError;
+        }
         showToast("Bill created successfully", "success");
       }
       navigate("/transactions/bill-list");

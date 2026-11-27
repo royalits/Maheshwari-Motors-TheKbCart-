@@ -6,6 +6,7 @@ import Contact from "../../models/master/contact.model.js";
 import Department from "../../models/master/department.model.js";
 import Hsn from "../../models/master/hsn.model.js";
 import Challan from "../../models/transaction/challan.model.js";
+import Bill from "../../models/transaction/bill.model.js";
 
 import {
   ApiError,
@@ -945,13 +946,80 @@ class ItemService {
       throw ApiError.notFound("Item not found");
     }
 
-    const challanCount = await Challan.countDocuments({
+    const challansWithItem = await Challan.find({
       "items.item_id": itemId,
       user_id: userId,
-    });
-    if (challanCount > 0) {
+    })
+      .select("_id challan_no stock_context bill_id")
+      .lean();
+
+    const challanIds = challansWithItem.map((c) => c._id);
+    const linkedBillIds = challansWithItem
+      .map((c) => c.bill_id)
+      .filter(Boolean);
+
+    const billQueryOr = [{ "auto_bill_items.item_id": itemId }];
+    if (linkedBillIds.length > 0) {
+      billQueryOr.push({ _id: { $in: linkedBillIds } });
+    }
+    if (challanIds.length > 0) {
+      billQueryOr.push({ challan_ids: { $in: challanIds } });
+    }
+
+    const activeBills = await Bill.find({
+      user_id: userId,
+      $or: billQueryOr,
+    })
+      .select("_id bill_no challan_ids")
+      .lean();
+
+    const activeBillIdSet = new Set(activeBills.map((b) => String(b._id)));
+    const activeBillChallanIdSet = new Set(
+      activeBills.flatMap((b) => (b.challan_ids || []).map((id) => String(id))),
+    );
+
+    // Clean up orphaned internal bill-backing challans whose Bill no longer exists.
+    const orphanBillChallanIds = challansWithItem
+      .filter((c) => {
+        if (c.stock_context !== "bill") return false;
+        const hasBillById = c.bill_id && activeBillIdSet.has(String(c.bill_id));
+        const hasBillByList = activeBillChallanIdSet.has(String(c._id));
+        return !hasBillById && !hasBillByList;
+      })
+      .map((c) => c._id);
+
+    if (orphanBillChallanIds.length > 0) {
+      await Challan.deleteMany({
+        _id: { $in: orphanBillChallanIds },
+        user_id: userId,
+      });
+    }
+
+    if (activeBills.length > 0) {
+      const billNos = activeBills
+        .map((b) => b.bill_no)
+        .filter(Boolean)
+        .slice(0, 5)
+        .join(", ");
+      const suffix = billNos ? ` (${billNos})` : "";
       throw ApiError.badRequest(
-        `Cannot delete item used in ${challanCount} challan(s). Remove all related challans/bills first.`,
+        `Cannot delete item used in ${activeBills.length} bill(s)${suffix}. Delete the related bill(s) first.`,
+      );
+    }
+
+    const orphanSet = new Set(orphanBillChallanIds.map(String));
+    const remainingChallans = challansWithItem.filter(
+      (c) => !orphanSet.has(String(c._id)),
+    );
+    if (remainingChallans.length > 0) {
+      const challanNos = remainingChallans
+        .map((c) => c.challan_no)
+        .filter(Boolean)
+        .slice(0, 5)
+        .join(", ");
+      const suffix = challanNos ? ` (${challanNos})` : "";
+      throw ApiError.badRequest(
+        `Cannot delete item used in ${remainingChallans.length} challan(s)${suffix}. Delete the related challan(s) first.`,
       );
     }
 
