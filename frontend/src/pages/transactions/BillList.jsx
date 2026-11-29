@@ -562,6 +562,7 @@ const BillList = () => {
   });
   const [editForm, setEditForm] = useState({
     date: "",
+    billNumber: "",
     transportId: "",
     transportCharge: "",
     customerName: "",
@@ -704,6 +705,7 @@ const BillList = () => {
       rawBill?.transportcharge;
     setEditForm({
       date: toInputDate(rawBill?.date || bill?.date),
+      billNumber: rawBill?.bill_no || bill?.billNo || "",
       transportId: transportId || "",
       transportCharge:
         transportChargeRaw === 0 || transportChargeRaw ?
@@ -726,6 +728,7 @@ const BillList = () => {
     setEditDialog({ isOpen: false, bill: null });
     setEditForm({
       date: "",
+      billNumber: "",
       transportId: "",
       transportCharge: "",
       customerName: "",
@@ -781,6 +784,7 @@ const BillList = () => {
       const chargeValue = Number(editForm.transportCharge);
       const payload = {
         date: convertDateToISO(editForm.date),
+        bill_no: editForm.billNumber,
         transport_id: editForm.transportId || null,
         transport_charge: Number.isFinite(chargeValue) ? chargeValue : 0,
         customer_name: editForm.customerName,
@@ -3377,6 +3381,20 @@ const BillList = () => {
                   }
                 }}
                 className="w-full px-3 py-2 border rounded-md text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Bill Number
+              </label>
+              <Input
+                value={editForm.billNumber}
+                onChange={(value) =>
+                  setEditForm((prev) => ({
+                    ...prev,
+                    billNumber: value,
+                  }))
+                }
               />
             </div>
             <div>

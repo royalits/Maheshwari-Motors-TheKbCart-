@@ -58,6 +58,10 @@ class DashboardService {
       firmIsGst === null ?
         { user_id: userObjectId, ...challanYearFilter }
       : { user_id: userObjectId, is_gst: firmIsGst, ...challanYearFilter };
+    const realChallanFilter = {
+      ...firmYearFilter,
+      stock_context: { $ne: "bill" },
+    };
     const firmYearMatch = {
       user_id: userObjectId,
       ...(firmIsGst === null ? {} : { is_gst: firmIsGst }),
@@ -123,13 +127,13 @@ class DashboardService {
       Contact.countDocuments({ user_id: userObjectId, type: "party" }),
       Contact.countDocuments({ user_id: userObjectId, type: "supplier" }),
       Contact.countDocuments({ user_id: userObjectId, type: "book" }),
-      Challan.countDocuments({ ...firmYearFilter, challan_type: "sale" }),
-      Challan.countDocuments({ ...firmYearFilter, challan_type: "purchase" }),
-      Challan.countDocuments(firmYearFilter),
-      Challan.countDocuments({ ...firmYearFilter, converted_to_bill: true }),
-      Challan.countDocuments({ ...firmYearFilter, converted_to_bill: false }),
-      Challan.countDocuments({ user_id: userObjectId, is_gst: 1, ...challanYearFilter }),
-      Challan.countDocuments({ user_id: userObjectId, is_gst: 0, ...challanYearFilter }),
+      Challan.countDocuments({ ...realChallanFilter, challan_type: "sale" }),
+      Challan.countDocuments({ ...realChallanFilter, challan_type: "purchase" }),
+      Challan.countDocuments(realChallanFilter),
+      Challan.countDocuments({ ...realChallanFilter, converted_to_bill: true }),
+      Challan.countDocuments({ ...realChallanFilter, converted_to_bill: false }),
+      Challan.countDocuments({ user_id: userObjectId, is_gst: 1, stock_context: { $ne: "bill" }, ...challanYearFilter }),
+      Challan.countDocuments({ user_id: userObjectId, is_gst: 0, stock_context: { $ne: "bill" }, ...challanYearFilter }),
       Bill.countDocuments({ user_id: userObjectId, is_gst: 1, ...challanYearFilter }),
       Bill.countDocuments({ user_id: userObjectId, is_gst: 0, ...challanYearFilter }),
       Bill.countDocuments(billFirmFilter),
@@ -267,6 +271,7 @@ class DashboardService {
 
     const recentChallans = await Challan.find({
       user_id: userObjectId,
+      stock_context: { $ne: "bill" },
       ...challanYearFilter,
     })
       .sort({ converted_to_bill: 1, createdAt: -1 })
@@ -693,6 +698,7 @@ class DashboardService {
     const purchasePeriodFilter = {
       user_id: userId,
       challan_type: "purchase",
+      stock_context: { $ne: "bill" },
       createdAt: { $gte: startDate },
       ...(query.financial_year_id
         ? { financial_year_id: query.financial_year_id }
@@ -701,6 +707,7 @@ class DashboardService {
     const aggPurchasePeriodFilter = {
       user_id: userObjectId,
       challan_type: "purchase",
+      stock_context: { $ne: "bill" },
       createdAt: { $gte: startDate },
       ...(financialYearObjectId
         ? { financial_year_id: financialYearObjectId }
@@ -715,7 +722,7 @@ class DashboardService {
       purchaseCount,
       purchaseAmount,
     ] = await Promise.all([
-      Challan.countDocuments({ ...periodFilter, challan_type: "sale" }),
+      Challan.countDocuments({ ...periodFilter, challan_type: "sale", stock_context: { $ne: "bill" } }),
       Bill.countDocuments(periodFilter),
       Bill.aggregate([
         { $match: aggPeriodFilter },

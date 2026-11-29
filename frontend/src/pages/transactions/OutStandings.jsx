@@ -490,10 +490,10 @@ const OutStandings = ({
 	            bill.settlement_discount ?? bill.settlementDiscount,
 	            0,
 	          );
-	          const dueAmount = toNumber(
-	            amount - paidAmount - returnAmount - settlementDiscount,
-	            0,
-	          );
+	          const dueAmount = Math.max(0, toNumber(
+            amount - paidAmount - returnAmount - settlementDiscount,
+            0,
+          ));
           return {
             id: getEntityId(bill) || bill._id,
             billNo: bill.bill_no || bill.billNo || bill.id || "-",
@@ -592,6 +592,14 @@ const OutStandings = ({
       delete next[billId];
       return next;
     });
+  };
+
+  const updateDiscount = (billId, value) => {
+    const rawVal = value === "" ? "" : Math.max(0, Number(value) || 0);
+    setDiscountDrafts((prev) => ({
+      ...prev,
+      [billId]: rawVal,
+    }));
   };
 
   const updateAllocation = (billId, value) => {
@@ -1532,6 +1540,22 @@ const OutStandings = ({
                           onChange={(value) => updateAllocation(bill.id, value)}
                           onWheel={(e) => e.target.blur()}
                           className="text-right"
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={
+                            discountDrafts[bill.id] === 0
+                              ? ""
+                              : (discountDrafts[bill.id] ?? "")
+                          }
+                          onChange={(value) => updateDiscount(bill.id, value)}
+                          onWheel={(e) => e.target.blur()}
+                          className="text-right"
+                          placeholder="0.00"
                         />
                       </td>
                       <td className="px-3 py-2 text-center">

@@ -751,6 +751,8 @@ class ReportService {
       !type || normalizedType === "all" || normalizedType === t;
 
     const user = await User.findById(uid).lean();
+    const contact = await Contact.findById(cid).select("type").lean();
+    const isSupplier = contact?.type === "supplier";
     const firmName = (isGst) =>
       isGst === 1 ?
         user?.gst_firm?.name || "GST"
@@ -761,7 +763,7 @@ class ReportService {
     if (Object.keys(dateFilter).length) billFilter.date = dateFilter;
 
     const bills = await Bill.find(billFilter)
-      .select("id bill_no contact_type date amount is_gst settlement_discount")
+      .select("id bill_no contact_type date amount is_gst settlement_discount payment_entries")
       .sort({ date: 1 })
       .lean();
 
@@ -829,7 +831,7 @@ class ReportService {
         narration: BOOK_MAP[bookKey] || bill.bill_no || "",
         debit_amount: isSale ? bill.amount : 0,
         credit_amount: isSale ? 0 : bill.amount,
-        discount: bill.settlement_discount || 0,
+        discount: Math.max(0, (bill.settlement_discount || 0) - ((bill.payment_entries || []).reduce((sum, pe) => sum + (pe.settlement_discount || 0), 0))),
         is_gst: bill.is_gst,
         firm: firmName(bill.is_gst),
         _sort: new Date(bill.date).getTime(),
@@ -912,11 +914,19 @@ class ReportService {
     let balance = 0;
     let totalDebit = 0;
     let totalCredit = 0;
+    let totalDiscount = 0;
 
     const rows = filtered.map((e) => {
       totalDebit += e.debit_amount;
       totalCredit += e.credit_amount;
-      balance += e.debit_amount - e.credit_amount;
+      const disc = round2(e.discount || 0);
+      totalDiscount += disc;
+
+      if (isSupplier) {
+        balance += (e.debit_amount + disc) - e.credit_amount;
+      } else {
+        balance += e.debit_amount - (e.credit_amount + disc);
+      }
 
       return {
         date: e.date,
@@ -926,6 +936,7 @@ class ReportService {
         narration: e.narration,
         debit_amount: round2(e.debit_amount),
         credit_amount: round2(e.credit_amount),
+        discount: round2(disc),
         balance: round2(Math.abs(balance)),
         cd: balance >= 0 ? "Dr" : "Cr",
         is_gst: e.is_gst,
@@ -937,6 +948,7 @@ class ReportService {
       entries: rows,
       total_debit: round2(totalDebit),
       total_credit: round2(totalCredit),
+      total_discount: round2(totalDiscount),
       closing_balance: round2(Math.abs(balance)),
       closing_cd: balance >= 0 ? "Dr" : "Cr",
     };

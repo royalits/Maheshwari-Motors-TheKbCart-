@@ -3,7 +3,7 @@ import Contact from "../../models/master/contact.model.js";
 import Bank from "../../models/master/bank.model.js";
 import Bill from "../../models/transaction/bill.model.js";
 import mongoose from "mongoose";
-import { ApiError, Pagination } from "../../utils/index.js";
+import { ApiError, Pagination, buildDateRangeFilter } from "../../utils/index.js";
 import { getNextId } from "../../helpers/counter.js";
 
 const TRANSACTION_POPULATE = [
@@ -84,7 +84,7 @@ class TransactionService {
 
     let balance = 0;
     for (const txn of txns) {
-      const settled = txn.settlement_summary?.settled_amount || 0;
+      const settled = (txn.settlement_summary?.settled_amount || 0) + (txn.settlement_summary?.settlement_discount_amount || 0);
       const unsettled = Number(txn.amount || 0) - settled;
       balance += Math.max(0, unsettled);
     }
@@ -131,10 +131,9 @@ class TransactionService {
       Object.assign(filter, BOOK_FILTERS[query.book]);
     }
 
-    if (query.from_date || query.to_date) {
-      filter.date = {};
-      if (query.from_date) filter.date.$gte = new Date(query.from_date);
-      if (query.to_date) filter.date.$lte = new Date(query.to_date);
+    const dateRange = buildDateRangeFilter(query.from_date, query.to_date);
+    if (dateRange) {
+      filter.date = dateRange;
     }
 
     const result = await Pagination.paginate(Transaction, filter, {
@@ -402,10 +401,9 @@ class TransactionService {
 
     if (query.financial_year_id) filter.financial_year_id = query.financial_year_id;
 
-    if (query.from_date || query.to_date) {
-      filter.date = {};
-      if (query.from_date) filter.date.$gte = new Date(query.from_date);
-      if (query.to_date) filter.date.$lte = new Date(query.to_date);
+    const dateRange = buildDateRangeFilter(query.from_date, query.to_date);
+    if (dateRange) {
+      filter.date = dateRange;
     }
 
     const result = await Transaction.aggregate([
@@ -631,7 +629,7 @@ class TransactionService {
           if (entry.transaction_id) {
             const idStr = String(entry.transaction_id);
             const current = allocationMap.get(idStr) || 0;
-            allocationMap.set(idStr, current + (entry.amount || 0));
+            allocationMap.set(idStr, current + (entry.amount || 0) + (entry.settlement_discount || 0));
           }
         }
       }

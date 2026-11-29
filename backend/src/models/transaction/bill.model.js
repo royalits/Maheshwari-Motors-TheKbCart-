@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 const paymentEntrySchema = new mongoose.Schema(
   {
     amount: { type: Number, required: true, min: 0 },
+    settlement_discount: { type: Number, default: 0, min: 0 },
     payment_type: {
       type: String,
       enum: [

@@ -9,6 +9,7 @@ import stockService from "../inventory/stock.service.js";
 import {
   ApiError,
   Pagination,
+  buildDateRangeFilter,
   round2,
   roundNetAmount,
   toNumber,
@@ -264,10 +265,9 @@ class ReturnService {
     if (query.bill_id) filter.bill_id = query.bill_id;
     if (query.challan_id) filter.challan_id = query.challan_id;
 
-    if (query.from_date || query.to_date) {
-      filter.date = {};
-      if (query.from_date) filter.date.$gte = new Date(query.from_date);
-      if (query.to_date) filter.date.$lte = new Date(query.to_date);
+    const dateRange = buildDateRangeFilter(query.from_date, query.to_date);
+    if (dateRange) {
+      filter.date = dateRange;
     }
 
     const result = await Pagination.paginate(Return, filter, {

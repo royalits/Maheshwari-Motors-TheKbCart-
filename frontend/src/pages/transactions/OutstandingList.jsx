@@ -197,7 +197,7 @@ const OutstandingList = () => {
             bill.settlement_discount || bill.settlementDiscount || 0,
             0,
           );
-          const due = amount - paidAmount - returnAmount - settlementDiscount;
+          const due = bill.is_transaction ? 0 : Math.max(0, amount - paidAmount - returnAmount - settlementDiscount);
           // Use createdAt, created_at, or fall back to date for due days calculation
           const creationDate = bill.createdAt || bill.created_at || bill.date;
           const daysSince = calculateDaysSince(bill.date, creationDate);
@@ -1948,7 +1948,7 @@ const OutstandingList = () => {
                                       : "---"}
                                     </td>
                                     <td className="px-3 py-2 text-right">
-                                      {formatRs(runningCumm)}
+                                      {runningCumm < -0.009 ? `(Advance ${formatRs(Math.abs(runningCumm))})` : formatRs(runningCumm)}
                                     </td>
                                     <td className="px-3 py-2 uppercase text-xs font-semibold text-gray-600">
                                       {bill.status}

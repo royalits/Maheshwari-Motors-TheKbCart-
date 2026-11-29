@@ -1,3 +1,5 @@
+import { parseDateValue } from "../../utils/dateNormalizer.js";
+
 const text = (value) => String(value ?? "").trim();
 const lower = (value) => text(value).toLowerCase();
 const number = (value, fallback = 0) => {
@@ -78,6 +80,7 @@ const collection = ({
   required = [],
   numeric = [],
   booleanFields = [],
+  dateFields = [],
   defaults = {},
   naturalKey = [],
 }) => ({
@@ -88,6 +91,7 @@ const collection = ({
   optional: columns.filter((column) => !required.includes(column)),
   numeric,
   booleanFields,
+  dateFields,
   defaults,
   naturalKey,
 });
@@ -133,6 +137,7 @@ export const UNIVERSAL_COLLECTION_SCHEMAS = {
       "is_gst",
     ],
     required: ["bill_no", "date"],
+    dateFields: ["date", "due_date"],
     numeric: [
       "transport_charge",
       "amount",
@@ -171,6 +176,7 @@ export const UNIVERSAL_COLLECTION_SCHEMAS = {
       "is_gst",
     ],
     required: ["challan_no", "date"],
+    dateFields: ["date"],
     numeric: [
       "gross_total",
       "sub_total",
@@ -221,6 +227,7 @@ export const UNIVERSAL_COLLECTION_SCHEMAS = {
     sheet: "financialyears",
     columns: ["label", "start_date", "end_date", "status", "closed_at"],
     required: ["label"],
+    dateFields: ["start_date", "end_date", "closed_at"],
     naturalKey: ["label"],
   }),
   financialyearcloses: collection({
@@ -314,6 +321,7 @@ export const UNIVERSAL_COLLECTION_SCHEMAS = {
     sheet: "returns",
     columns: ["return_no", "return_type", "date", "total_amount", "note", "is_gst"],
     required: ["return_no", "return_type"],
+    dateFields: ["date"],
     numeric: ["total_amount", "is_gst"],
     naturalKey: ["return_no"],
   }),
@@ -327,6 +335,7 @@ export const UNIVERSAL_COLLECTION_SCHEMAS = {
     sheet: "transactions",
     columns: ["transaction_no", "type", "date", "contact_type", "amount", "reference", "remarks", "is_gst"],
     required: ["type", "amount"],
+    dateFields: ["date"],
     numeric: ["amount", "is_gst"],
     naturalKey: ["transaction_no"],
   }),
@@ -364,5 +373,6 @@ export const normalizeUniversalHeader = (value) =>
 export const normalizeUniversalValue = (schema, key, value) => {
   if (schema.numeric.includes(key)) return number(value);
   if (schema.booleanFields.includes(key)) return boolean(value, schema.defaults[key]);
+  if (schema.dateFields?.includes(key)) return parseDateValue(value);
   return text(value);
 };

@@ -10,6 +10,7 @@ import stockService from "../inventory/stock.service.js";
 import {
   ApiError,
   Pagination,
+  buildDateRangeFilter,
   round2,
   roundNetAmount,
   toNumber,
@@ -62,16 +63,21 @@ class BillService {
     }).lean();
 
     let totalSettled = 0;
+    let totalDiscount = 0;
     const allocations = [];
 
     for (const bill of bills) {
       if (Array.isArray(bill.payment_entries)) {
         for (const entry of bill.payment_entries) {
           if (entry.transaction_id && String(entry.transaction_id) === String(transactionId)) {
-            totalSettled += entry.amount || 0;
+            const entryAmt = entry.amount || 0;
+            const entryDisc = entry.settlement_discount || 0;
+            totalSettled += entryAmt;
+            totalDiscount += entryDisc;
             allocations.push({
               bill_id: bill._id,
-              amount: entry.amount || 0,
+              amount: entryAmt,
+              settlement_discount: entryDisc,
             });
           }
         }
@@ -79,7 +85,9 @@ class BillService {
     }
 
     const settled = this._round(totalSettled);
-    const isSettled = settled >= txn.amount - 0.009;
+    const discount = this._round(totalDiscount);
+    const isSettled = (settled + discount) >= txn.amount - 0.009;
+    const unsettled = Math.max(0, this._round(txn.amount - settled - discount));
 
     await Transaction.updateOne(
       { _id: transactionId },
@@ -87,10 +95,13 @@ class BillService {
         $set: {
           settlement_status: isSettled ? "settled" : "none",
           "settlement_summary.settled_amount": settled,
+          "settlement_summary.settlement_discount_amount": discount,
+          "settlement_summary.unsettled_amount": unsettled,
+          "settlement_summary.settled_at": isSettled ? new Date() : null,
           "settlement_summary.allocations": allocations.map((a) => ({
             bill_id: a.bill_id,
             amount: a.amount,
-            settlement_discount: 0,
+            settlement_discount: a.settlement_discount,
           })),
         },
       }
@@ -384,6 +395,7 @@ class BillService {
 
   _buildPaymentEntry({
     amount,
+    settlementDiscount = 0,
     paymentType,
     bankId,
     referenceNo,
@@ -394,6 +406,7 @@ class BillService {
   }) {
     return {
       amount: this._round(amount),
+      settlement_discount: this._round(settlementDiscount || 0),
       payment_type: paymentType,
       bank_id: bankId || null,
       reference_no: this._normalizeOptionalText(referenceNo),
@@ -970,12 +983,12 @@ class BillService {
     if (convertedQuery.payment_status)
       filter.payment_status = convertedQuery.payment_status;
 
-    if (convertedQuery.from_date || convertedQuery.to_date) {
-      filter.date = {};
-      if (convertedQuery.from_date)
-        filter.date.$gte = new Date(convertedQuery.from_date);
-      if (convertedQuery.to_date)
-        filter.date.$lte = new Date(convertedQuery.to_date);
+    const dateRange = buildDateRangeFilter(
+      convertedQuery.from_date,
+      convertedQuery.to_date,
+    );
+    if (dateRange) {
+      filter.date = dateRange;
     }
 
     const result = await Pagination.paginate(Bill, filter, {
@@ -1090,13 +1103,53 @@ class BillService {
     }
 
     let resolvedContactType = contactType || null;
+    let resolvedContactName = "";
     if (!resolvedContactType && contactId) {
-      const contactDoc = await Contact.findById(contactId).select("type").lean();
+      const contactDoc = await Contact.findById(contactId).select("type name").lean();
       resolvedContactType = contactDoc?.type || "party";
+      resolvedContactName = String(contactDoc?.name || "").trim();
+    } else if (contactId) {
+      const contactDoc = await Contact.findById(contactId).select("name").lean();
+      resolvedContactName = String(contactDoc?.name || "").trim();
     }
     if (!resolvedContactType) resolvedContactType = "party";
 
     const isSale = ["party", "book"].includes(resolvedContactType);
+    let supplierDateFilter = null;
+    if (!isSale && date) {
+      const parsedDate = new Date(date);
+      if (!isNaN(parsedDate.getTime())) {
+        const start = new Date(parsedDate);
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(parsedDate);
+        end.setHours(23, 59, 59, 999);
+        supplierDateFilter = { date: { $gte: start, $lte: end } };
+      }
+    }
+    let supplierContactFilter = null;
+    if (!isSale && resolvedContactName) {
+      const normalizedName = resolvedContactName.trim().toLowerCase();
+      const matchingContacts = await Contact.find({
+        user_id: userId,
+        type: "supplier",
+      })
+        .select("_id name")
+        .lean();
+      const matchingIds = matchingContacts
+        .filter(
+          (contact) =>
+            String(contact?.name || "").trim().toLowerCase() === normalizedName,
+        )
+        .map((contact) => contact._id);
+      if (contactId && matchingIds.length === 0) {
+        matchingIds.push(contactId);
+      }
+      if (matchingIds.length > 0) {
+        supplierContactFilter = {
+          contact_id: { $in: matchingIds },
+        };
+      }
+    }
 
     return Boolean(
       await Bill.exists({
@@ -1105,7 +1158,12 @@ class BillService {
         is_gst: Number(isGst) === 1 ? 1 : 0,
         ...(isSale ?
           { contact_type: { $in: ["party", "book"] } }
-        : (contactId ? { contact_id: contactId, contact_type: "supplier" } : { contact_type: "supplier" })),
+        : {
+            contact_type: "supplier",
+            ...(supplierContactFilter ||
+              (contactId ? { contact_id: contactId } : {})),
+            ...(supplierDateFilter || {}),
+          }),
         ...(resolvedFinancialYearId ?
           {
             $or: [
@@ -1896,10 +1954,11 @@ class BillService {
         settlement_discount: settlementDiscountAfter,
         payment_status: paymentStatus,
       };
-      if (row.amount > 0.009) {
+      if (row.amount > 0.009 || (txnId && row.settlement_discount > 0.009)) {
         update.$push = {
           payment_entries: this._buildPaymentEntry({
-            amount: row.amount,
+            amount: row.amount || 0,
+            settlementDiscount: row.settlement_discount || 0,
             paymentType,
             bankId,
             referenceNo: reference_no,
@@ -2171,6 +2230,28 @@ class BillService {
       const d = new Date(payload.date);
       if (isNaN(d.getTime())) throw ApiError.badRequest("Invalid date");
       fields.date = d;
+    }
+    if (payload.bill_no !== undefined) {
+      const billNo = String(payload.bill_no || "").trim();
+      if (!billNo) throw ApiError.badRequest("bill_no is required");
+
+      const duplicateDate =
+        fields.date ||
+        bill.date ||
+        null;
+      const exists = await this._billNoExists(billNo, userId, isGst, {
+        contactId: bill.contact_id,
+        contactType: bill.contact_type,
+        financialYearId: bill.financial_year_id || payload.financial_year_id || null,
+        date: duplicateDate,
+        excludeBillId: bill._id,
+      });
+      if (exists) {
+        throw ApiError.conflict(
+          `Bill number '${billNo}' already exists for this ${bill.contact_type === "supplier" ? "supplier and date" : "party"}. Please use a different bill number.`,
+        );
+      }
+      fields.bill_no = billNo;
     }
     if (payload.amount !== undefined) {
       const amount = Number(payload.amount);
@@ -2780,7 +2861,7 @@ class BillService {
 
     let balance = 0;
     for (const txn of txns) {
-      const settled = txn.settlement_summary?.settled_amount || 0;
+      const settled = (txn.settlement_summary?.settled_amount || 0) + (txn.settlement_summary?.settlement_discount_amount || 0);
       const unsettled = Number(txn.amount || 0) - settled;
       balance += Math.max(0, unsettled);
     }

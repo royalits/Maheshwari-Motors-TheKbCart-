@@ -306,6 +306,7 @@ class BillController {
         contactType: req.body.contact_type || req.body.contactType,
         financialYearId: req.financialYearId,
         date: req.body.date,
+        excludeBillId: req.body.exclude_bill_id || req.body.excludeBillId,
       },
     );
     res

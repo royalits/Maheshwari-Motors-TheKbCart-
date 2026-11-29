@@ -121,7 +121,7 @@ const ChallanList = () => {
   }, [inputFilters.search, inputFilters.contactId]);
 
 	  const resolveEndpoint = useCallback(() => {
-	    return "/challans/sale";
+	    return "/challans";
 	  }, []);
 
   const buildParams = useCallback((page, filters) => {

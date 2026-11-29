@@ -8,6 +8,7 @@ import bankService from "../master/bank.service.js";
 import {
   ApiError,
   Pagination,
+  buildDateRangeFilter,
   round2,
   roundNetAmount,
   toNumber,
@@ -500,10 +501,9 @@ class ChallanService {
     if (query.contact_id) filter.contact_id = query.contact_id;
     if (query.payment_status) filter.payment_status = query.payment_status;
 
-    if (query.from_date || query.to_date) {
-      filter.date = {};
-      if (query.from_date) filter.date.$gte = new Date(query.from_date);
-      if (query.to_date) filter.date.$lte = new Date(query.to_date);
+    const dateRange = buildDateRangeFilter(query.from_date, query.to_date);
+    if (dateRange) {
+      filter.date = dateRange;
     }
 
     filter.converted_to_bill = false;

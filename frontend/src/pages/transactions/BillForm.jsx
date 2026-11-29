@@ -549,6 +549,7 @@ const BillForm = () => {
   const [isResolvingScannerInput, setIsResolvingScannerInput] = useState(false);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [duplicateBillMessage, setDuplicateBillMessage] = useState("");
 
   const [bill, setBill] = useState({
     contactType: "party",
@@ -579,6 +580,56 @@ const BillForm = () => {
     shipping_gstin: "",
     shipping_pan: "",
   });
+  useEffect(() => {
+    const billNo = String(bill.billNumber || "").trim();
+    if (!billNo || !bill.party) {
+      setDuplicateBillMessage("");
+      return undefined;
+    }
+
+    if (bill.contactType === "supplier" && !convertDateToISO(bill.date)) {
+      setDuplicateBillMessage("");
+      return undefined;
+    }
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await api.post("/bills/check-bill-no", {
+          bill_no: billNo,
+          contact_id: bill.party,
+          contact_type: bill.contactType,
+          date: convertDateToISO(bill.date) || undefined,
+          ...(isEditMode ? { exclude_bill_id: id } : {}),
+        });
+        const result = getResponseData(response);
+        if (result?.is_unique === false) {
+          setDuplicateBillMessage(
+            bill.contactType === "supplier"
+              ? "Duplicate bill: same supplier, date and bill number already exist."
+              : "Duplicate bill number already exists for a party.",
+          );
+        } else {
+          setDuplicateBillMessage("");
+        }
+      } catch (error) {
+        const message =
+          error?.response?.data?.message ||
+          error?.response?.data?.error ||
+          "";
+        setDuplicateBillMessage(message);
+      }
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    bill.billNumber,
+    bill.party,
+    bill.contactType,
+    bill.date,
+    effectiveGstType,
+    isEditMode,
+    id,
+  ]);
 
   const resolvedContact = getResolvedContact();
   const isBookSelected = isBookOrCashOrBank(resolvedContact);
@@ -2019,32 +2070,6 @@ const BillForm = () => {
     let addedRowId = null;
 
     setBill((prev) => {
-      const existingRowId = prev.items.find(
-        (rowId) =>
-          String(getRowBaseItemId(rowId, prev.itemDetails)) ===
-          String(nextItem.id),
-      );
-
-      if (existingRowId) {
-        const existingDetails = prev.itemDetails[existingRowId] || {};
-        const currentQty = Number(existingDetails.pcs || 1);
-        return {
-          ...prev,
-          itemDetails: {
-            ...prev.itemDetails,
-	            [existingRowId]: {
-	              ...existingDetails,
-	              pcs: currentQty + 1,
-	              stock: resolvePhysicalStock(nextItem || existingDetails),
-	              physicalStock: resolvePhysicalStock(
-	                nextItem || existingDetails,
-	              ),
-	              logicalStock: resolveLogicalStock(nextItem || existingDetails),
-	            },
-          },
-        };
-      }
-
       const rowId = createItemRowId(nextItem.id, prev.items);
       addedRowId = rowId;
 
@@ -4504,6 +4529,10 @@ const BillForm = () => {
       );
       return;
     }
+    if (duplicateBillMessage) {
+      showToast(duplicateBillMessage, "error");
+      return;
+    }
     if (bill.contactType === "me" && !String(bill.customerName || "").trim()) {
       showToast("Please enter name", "error");
       return;
@@ -4926,6 +4955,11 @@ const BillForm = () => {
               }
               className="w-full px-3 py-2 border rounded-md text-sm"
             />
+            {duplicateBillMessage && (
+              <p className="mt-1 text-xs text-red-600">
+                {duplicateBillMessage}
+              </p>
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">

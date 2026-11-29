@@ -5,7 +5,7 @@ import mongoose from "mongoose";
 import { EJSON } from "bson";
 import PlatformBackup from "../../models/common/platform_backup.model.js";
 import PlatformBackupChunk from "../../models/common/platform_backup_chunk.model.js";
-import { ApiError } from "../../utils/index.js";
+import { ApiError, normalizeStoredStringDates } from "../../utils/index.js";
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -230,6 +230,8 @@ const restoreBackup = async (backupId, adminUserId, confirmBackupNo) => {
     for (const { temp, target } of stagedTempNames) {
       await db.collection(temp).rename(target, { dropTarget: true });
     }
+
+    await normalizeStoredStringDates(db);
 
     // Clear all live sessions — they reference old user/token state
     await db.collection("sessions").drop().catch((err) => {

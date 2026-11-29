@@ -3,7 +3,12 @@ import path from "path";
 import crypto from "crypto";
 import ExcelJS from "exceljs";
 import mongoose from "mongoose";
-import { ApiError, toNumber, toNumberIfDefined } from "../../utils/index.js";
+import {
+  ApiError,
+  normalizeStoredStringDates,
+  toNumber,
+  toNumberIfDefined,
+} from "../../utils/index.js";
 import backupService from "../backup/backup.service.js";
 import financialYearService from "../common/financialYear.service.js";
 import billService from "../transaction/bill.service.js";
@@ -1462,6 +1467,8 @@ const importFromBackup = async (file, userId, isGst = 1) => {
         report.push(`❌ ${sheetName}: Error - ${errorMsg}`);
       }
     }
+
+    await normalizeStoredStringDates(mongoose.connection?.db);
 
     report.push("");
     report.push(`Summary:`);
