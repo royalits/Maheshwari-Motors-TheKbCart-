@@ -5,6 +5,7 @@ import api from "../../../services/axiosInstance";
 import OutStandings from "../OutStandings";
 
 const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }));
+let contactBalance = 0;
 
 vi.mock("../../../store", () => ({
   default: () => ({ showToast }),
@@ -15,12 +16,13 @@ vi.mock("../../../services/axiosInstance", () => ({
 }));
 
 beforeEach(() => {
+  contactBalance = 0;
   showToast.mockClear();
   api.post.mockClear();
   api.get.mockImplementation((url) => {
     if (url === "/contacts/parties") {
       return Promise.resolve({
-        data: { data: [{ _id: "contact-1", name: "Test Party", balance: 0 }] },
+        data: { data: [{ _id: "contact-1", name: "Test Party", balance: contactBalance }] },
       });
     }
     if (url === "/bills/contact/contact-1") {
@@ -83,5 +85,39 @@ describe("settlement discount entry", () => {
       );
     });
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("keeps the discount when Full has no available payment", async () => {
+    renderSettlement();
+    const discount = await screen.findByRole("textbox", {
+      name: "Discount now for bill B-1",
+    });
+    const row = screen.getByText("B-1").closest("tr");
+
+    fireEvent.change(discount, { target: { value: "5.25" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Full" }));
+
+    expect(discount).toHaveValue("5.25");
+    expect(within(row).getByRole("spinbutton")).toHaveValue(null);
+    expect(showToast).toHaveBeenCalledWith(
+      "Available payment is not enough to settle this bill in full",
+      "warning",
+    );
+  });
+
+  it("uses the payment left after discount when Full has enough balance", async () => {
+    contactBalance = 100;
+    renderSettlement();
+    const discount = await screen.findByRole("textbox", {
+      name: "Discount now for bill B-1",
+    });
+    const row = screen.getByText("B-1").closest("tr");
+
+    fireEvent.change(discount, { target: { value: "5.25" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Full" }));
+
+    expect(discount).toHaveValue("5.25");
+    expect(within(row).getByRole("spinbutton")).toHaveValue(94.75);
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

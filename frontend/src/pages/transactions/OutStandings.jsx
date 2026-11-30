@@ -626,8 +626,21 @@ const OutStandings = ({
   const handleSettleFull = (billId) => {
     const bill = billMap.get(billId);
     if (!bill) return;
-    clearDiscountDraft(billId);
-    setAllocations((prev) => ({ ...prev, [billId]: bill.due }));
+    const discount = toNumber(discountDrafts[billId], 0);
+    if (discount > bill.due + 0.009) {
+      showToast(`Discount for bill ${bill.billNo} exceeds its due`, "warning");
+      return;
+    }
+
+    const paymentNeeded = Number(Math.max(0, bill.due - discount).toFixed(2));
+    const currentAllocation = toNumber(allocations[billId], 0);
+    const availablePayment = totals.remaining + currentAllocation;
+    if (paymentNeeded > availablePayment + 0.009) {
+      showToast("Available payment is not enough to settle this bill in full", "warning");
+      return;
+    }
+
+    setAllocations((prev) => ({ ...prev, [billId]: paymentNeeded }));
   };
 
   const applyDiscountToBill = (bill) => {
@@ -1594,7 +1607,7 @@ const OutStandings = ({
                             variant="outline"
                             size="sm"
                             onClick={() => handleSettleFull(bill.id)}
-                            title="Allocate full due amount"
+                            title="Allocate payment needed after discount to settle this bill"
                           >
                             Full
                           </Button>
