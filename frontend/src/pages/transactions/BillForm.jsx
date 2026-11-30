@@ -539,7 +539,7 @@ const BillForm = () => {
   const processedBillCloneRef = useRef("");
   const processedBillScanRef = useRef("");
   const lastSuggestedBillNoRef = useRef("");
-
+   const effectiveGstType = isFirmGST ? 1 : 0;
   const openBillDatePicker = () => {
     const picker = billDatePickerRef.current;
     if (!picker) return;
@@ -875,7 +875,7 @@ const BillForm = () => {
     return nextItem;
   };
 
-  const effectiveGstType = isFirmGST ? 1 : 0;
+ 
 
   useEffect(() => {
     setBill((prev) => {
