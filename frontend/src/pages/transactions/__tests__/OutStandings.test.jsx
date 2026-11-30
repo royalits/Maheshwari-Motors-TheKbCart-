@@ -1,0 +1,87 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import api from "../../../services/axiosInstance";
+import OutStandings from "../OutStandings";
+
+const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }));
+
+vi.mock("../../../store", () => ({
+  default: () => ({ showToast }),
+}));
+
+vi.mock("../../../services/axiosInstance", () => ({
+  default: { get: vi.fn(), post: vi.fn() },
+}));
+
+beforeEach(() => {
+  showToast.mockClear();
+  api.post.mockClear();
+  api.get.mockImplementation((url) => {
+    if (url === "/contacts/parties") {
+      return Promise.resolve({
+        data: { data: [{ _id: "contact-1", name: "Test Party", balance: 0 }] },
+      });
+    }
+    if (url === "/bills/contact/contact-1") {
+      return Promise.resolve({
+        data: {
+          data: [{
+            _id: "bill-1",
+            bill_no: "B-1",
+            amount: 100,
+            paid_amount: 0,
+            return_amount: 0,
+            settlement_discount: 0,
+          }],
+        },
+      });
+    }
+    return Promise.resolve({ data: { data: [] } });
+  });
+});
+
+const renderSettlement = () =>
+  render(
+    <MemoryRouter>
+      <OutStandings isEmbedded initialContact="contact-1" lockContact />
+    </MemoryRouter>,
+  );
+
+describe("settlement discount entry", () => {
+  it("keeps decimal typing and the draft when allocation changes", async () => {
+    renderSettlement();
+    const discount = await screen.findByRole("textbox", {
+      name: "Discount now for bill B-1",
+    });
+    const row = screen.getByText("B-1").closest("tr");
+
+    fireEvent.change(discount, { target: { value: "5." } });
+    expect(discount).toHaveValue("5.");
+    fireEvent.change(discount, { target: { value: "5.25" } });
+    fireEvent.change(within(row).getByRole("spinbutton"), {
+      target: { value: "10" },
+    });
+
+    expect(discount).toHaveValue("5.25");
+    expect(screen.getByRole("columnheader", { name: "Discount Now" })).toBeInTheDocument();
+  });
+
+  it("rejects a discount greater than the bill's remaining due", async () => {
+    renderSettlement();
+    const discount = await screen.findByRole("textbox", {
+      name: "Discount now for bill B-1",
+    });
+
+    fireEvent.change(discount, { target: { value: "101" } });
+    fireEvent.click(screen.getByRole("button", { name: "Settle Bills" }));
+
+    await waitFor(() => {
+      expect(showToast).toHaveBeenCalledWith(
+        "Discount for bill B-1 exceeds its remaining due",
+        "warning",
+      );
+    });
+    expect(api.post).not.toHaveBeenCalled();
+  });
+});

@@ -46,6 +46,7 @@ import {
   roundNetAmount,
   calculateLineItemAmounts,
   validateAdjustmentLines,
+  resolveItemFlatDiscount,
 } from "../../utils/billCalculation";
 
 import useFirmBranding from "../../hooks/useFirmBranding";
@@ -4600,11 +4601,10 @@ const BillForm = () => {
             item,
             baseItemId,
           );
-          const parsedDis3 = parseFloat(details.dis3 ?? 0);
-          const resolvedDis3 =
-            Number.isFinite(parsedDis3) && parsedDis3 > 0 ?
-              parsedDis3
-            : fallbackDis3;
+          const resolvedDis3 = resolveItemFlatDiscount(
+            details.dis3,
+            fallbackDis3,
+          );
           const isSupplier = resolvedContactType === "supplier";
           const fallbackRate = isSupplier ?
             (item?.purchase_rate ?? item?.purchaseRate ?? item?.amount ?? 0)
@@ -6286,12 +6286,14 @@ const BillForm = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium w-32">Discount:</span>
+              <span className="text-sm font-medium w-32">Item Discount Total:</span>
               <input
                 type="text"
                 inputMode="decimal"
                 value={round2(calculateTotalDiscount())}
                 readOnly
+                title="Calculated from the item discount columns above"
+                aria-label="Calculated item discount total"
                 className="flex-1 px-3 py-2 border rounded-md text-sm bg-gray-100 cursor-not-allowed text-gray-600"
               />
             </div>

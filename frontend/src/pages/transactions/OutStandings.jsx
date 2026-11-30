@@ -595,17 +595,16 @@ const OutStandings = ({
   };
 
   const updateDiscount = (billId, value) => {
-    const rawVal = value === "" ? "" : Math.max(0, Number(value) || 0);
+    if (!/^\d*(?:\.\d{0,2})?$/.test(value)) return;
     setDiscountDrafts((prev) => ({
       ...prev,
-      [billId]: rawVal,
+      [billId]: value,
     }));
   };
 
   const updateAllocation = (billId, value) => {
     const bill = billMap.get(billId);
     if (!bill) return;
-    clearDiscountDraft(billId);
     if (value === "") {
       setAllocations((prev) => ({ ...prev, [billId]: "" }));
       return;
@@ -731,6 +730,18 @@ const OutStandings = ({
   const handleSubmit = async () => {
     const totalAmount = toNumber(payment.amount, 0);
     const normalizedPaymentDate = parseDisplayDate(payment.date);
+    const overDiscountedBill = bills.find((bill) => {
+      const allocation = toNumber(allocations[bill.id], 0);
+      const remainingDue = Math.max(0, bill.due - allocation);
+      return toNumber(discountDrafts[bill.id], 0) > remainingDue + 0.009;
+    });
+    if (overDiscountedBill) {
+      showToast(
+        `Discount for bill ${overDiscountedBill.billNo} exceeds its remaining due`,
+        "warning",
+      );
+      return;
+    }
     const allocationsPayload = bills
       .map((bill) => {
         const amount = toNumber(allocations[bill.id], 0);
@@ -1471,11 +1482,14 @@ const OutStandings = ({
 	                  <th className="text-right px-3 py-2">Returned</th>
 	                  <th className="text-right px-3 py-2">Paid</th>
                   <th className="text-right px-3 py-2">
-                    Settlement Discount
+                    Previous Discount
                   </th>
                   <th className="text-right px-3 py-2">Due</th>
                   <th className="text-left px-3 py-2 min-w-[120px]">
                     Allocate
+                  </th>
+                  <th className="text-left px-3 py-2 min-w-[120px]">
+                    Discount Now
                   </th>
                   <th className="text-center px-3 py-2">After</th>
                   <th className="text-left px-3 py-2">Actions</th>
@@ -1544,18 +1558,13 @@ const OutStandings = ({
                       </td>
                       <td className="px-3 py-2">
                         <Input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={
-                            discountDrafts[bill.id] === 0
-                              ? ""
-                              : (discountDrafts[bill.id] ?? "")
-                          }
+                          type="text"
+                          inputMode="decimal"
+                          value={discountDrafts[bill.id] ?? ""}
                           onChange={(value) => updateDiscount(bill.id, value)}
-                          onWheel={(e) => e.target.blur()}
                           className="text-right"
                           placeholder="0.00"
+                          aria-label={`Discount now for bill ${bill.billNo}`}
                         />
                       </td>
                       <td className="px-3 py-2 text-center">

@@ -20,6 +20,16 @@ export const roundNetAmount = (value) => {
   return Math.sign(num) * Math.round(Math.abs(num));
 };
 
+/** Use the label default only when the item has no discount value yet. */
+export const resolveItemFlatDiscount = (enteredDiscount, defaultDiscount = 0) => {
+  if (enteredDiscount === undefined || enteredDiscount === null) {
+    const fallback = Number(defaultDiscount);
+    return Number.isFinite(fallback) ? fallback : 0;
+  }
+  const amount = Number(enteredDiscount);
+  return Number.isFinite(amount) ? amount : 0;
+};
+
 /**
  * Compute per-line billing amounts to 2 decimal places, keeping discounts,
  * taxable value, GST, and line total aligned with backend challan/bill services.

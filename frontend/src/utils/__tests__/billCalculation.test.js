@@ -4,9 +4,17 @@ import {
   roundNetAmount,
   calculateLineItemAmounts,
   validateAdjustmentLines,
+  resolveItemFlatDiscount,
 } from "../billCalculation";
 
 describe("billCalculation", () => {
+  it("keeps an explicitly cleared item discount instead of restoring the label default", () => {
+    expect(resolveItemFlatDiscount("0", 15)).toBe(0);
+    expect(resolveItemFlatDiscount("", 15)).toBe(0);
+    expect(resolveItemFlatDiscount("12.5", 15)).toBe(12.5);
+    expect(resolveItemFlatDiscount(undefined, 15)).toBe(15);
+  });
+
   it("rounds net amount using standard accounting nearest-rupee rules instead of ceiling", () => {
     expect(roundNetAmount(100.01)).toBe(100);
     expect(roundNetAmount(100.1)).toBe(100);
