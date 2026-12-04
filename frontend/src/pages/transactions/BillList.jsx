@@ -395,7 +395,9 @@ const resolveLdBalanceAmount = async ({
   const amount = Number(currentAmount) || 0;
   try {
     if (!contactId) return amount;
-    const response = await apiClient.get(`/outstanding/${contactId}/summary`);
+    const response = await apiClient.get(`/outstanding/${contactId}/summary`, {
+      skipCache: true,
+    });
     const summary = getResponseData(response) || {};
     const totalDue = Number(summary.total_due);
     if (Number.isFinite(totalDue)) {
@@ -1173,6 +1175,7 @@ const BillList = () => {
             is_gst:
               Number(billData?.is_gst ?? bill?.gstType ?? 1) === 1 ? 1 : 0,
           },
+          skipCache: true,
         });
         const paymentData = getResponseData(paymentRes);
         if (paymentData?.last_payment_date) {
