@@ -6,7 +6,6 @@ console.log(".env file path:", path.resolve(process.cwd(), ".env"));
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
 console.log("dotenv loaded from:", path.resolve(process.cwd(), ".env"));
-console.log("MONGODB_URI:", process.env.MONGODB_URI);
 
 class ENV {
   env = {
@@ -65,7 +64,6 @@ class ENV {
 
     this.env.DEFAULT_PAGE_SIZE = Number(process.env.DEFAULT_PAGE_SIZE) || 5;
     this.env.MAX_PAGE_SIZE = Number(process.env.MAX_PAGE_SIZE) || 10;
-    console.log("ENV constructor completed, MONGODB_URI:", this.env.MONGODB_URI);
   }
 }
 

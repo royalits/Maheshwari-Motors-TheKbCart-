@@ -87,22 +87,20 @@ class Database {
     try {
       if (this.connection) return this.connection;
 
-      console.log("MONGODB_URI from env:", env.MONGODB_URI);
       const options = {
         maxPoolSize: 10,
         serverSelectionTimeoutMS: 30000,
         socketTimeoutMS: 45000,
       };
 
-      console.log("Attempting to connect to MongoDB with URI:", env.MONGODB_URI);
-      console.log("About to connect with URI:", env.MONGODB_URI);
+      console.log("Connecting to MongoDB");
       this.connection = await mongoose.connect(env.MONGODB_URI, options);
       console.log("Database connected successfully!");
       await ensureBillIndexes();
       await ensureSubscriptionIndexes();
 
       mongoose.connection.on("error", (err) => {
-        console.error("Database connection error:", err);
+        console.error("Database connection error:", err.name, err.code || "");
       });
 
       mongoose.connection.on("disconnected", () => {
@@ -111,7 +109,7 @@ class Database {
 
       return this.connection;
     } catch (error) {
-      console.error("Database connection failed:", error.message);
+      console.error("Database connection failed:", error.name, error.code || "");
       process.exit(1);
     }
   }

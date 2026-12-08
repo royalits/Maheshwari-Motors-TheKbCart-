@@ -119,28 +119,51 @@ class S3Service {
 
   _resolvePublicUrl(fileUrlOrKey) {
     const trimmed = String(fileUrlOrKey || "").trim();
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
     const key = this.extractKey(trimmed);
-    if (!key || !this.bucketName) return "";
+    if (!/^users\/signatures\/[a-z0-9_-]+\.(?:png|jpe?g|webp)$/i.test(key) || !this.bucketName) {
+      return "";
+    }
     const region = env.AWS_REGION || "ap-south-1";
-    return `https://${this.bucketName}.s3.${region}.amazonaws.com/${key}`;
+    const host = `${this.bucketName}.s3.${region}.amazonaws.com`;
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const url = new URL(trimmed);
+        if (url.protocol !== "https:" || url.host !== host || url.search || url.hash) {
+          return "";
+        }
+      } catch {
+        return "";
+      }
+    }
+    return `https://${host}/${key}`;
   }
 
   async _fetchPublicUrl(fileUrlOrKey) {
     const publicUrl = this._resolvePublicUrl(fileUrlOrKey);
     if (!publicUrl) return null;
-    const resp = await fetch(publicUrl);
+    const resp = await fetch(publicUrl, { signal: AbortSignal.timeout(10000) });
     if (!resp.ok) {
       if (resp.status === 404) {
         throw ApiError.notFound("File not found in storage");
       }
       throw new Error(`HTTP ${resp.status} while fetching public S3 object`);
     }
-    const contentLengthHeader = resp.headers.get("content-length");
+    const contentType = resp.headers.get("content-type") || "";
+    if (!/^image\/(?:png|jpeg|webp)(?:;|$)/i.test(contentType)) {
+      throw new Error("Public signature has an unsupported content type");
+    }
+    const maxBytes = 5 * 1024 * 1024;
+    const contentLength = Number(resp.headers.get("content-length"));
+    if (contentLength > maxBytes) {
+      throw new Error("Public signature exceeds the size limit");
+    }
+    const buffer = Buffer.from(await resp.arrayBuffer());
+    if (buffer.length > maxBytes) {
+      throw new Error("Public signature exceeds the size limit");
+    }
     return {
-      resp,
-      contentType: resp.headers.get("content-type") || "application/octet-stream",
-      contentLength: contentLengthHeader ? Number(contentLengthHeader) : undefined,
+      buffer,
+      contentType: contentType.split(";")[0],
       key: this.extractKey(fileUrlOrKey),
     };
   }
@@ -164,21 +187,24 @@ class S3Service {
         key,
       };
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       if (error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404) {
         throw ApiError.notFound("File not found in storage");
       }
       try {
         const fetched = await this._fetchPublicUrl(fileUrlOrKey);
-        if (fetched?.resp?.body) {
+        if (fetched) {
+          console.warn("S3 read failed; serving a public signature from the configured bucket");
           return {
-            stream: Readable.fromWeb(fetched.resp.body),
+            stream: Readable.from(fetched.buffer),
             contentType: fetched.contentType,
-            contentLength: fetched.contentLength,
+            contentLength: fetched.buffer.length,
             key: fetched.key,
           };
         }
       } catch (fallbackErr) {
         if (fallbackErr instanceof ApiError) throw fallbackErr;
+        console.error("Public signature fallback failed:", fallbackErr?.message);
       }
       console.error("S3 get file stream error:", error?.message);
       throw ApiError.internal("Failed to load file stream");
@@ -204,21 +230,23 @@ class S3Service {
         key,
       };
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       if (error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404) {
         throw ApiError.notFound("File not found in storage");
       }
       try {
         const fetched = await this._fetchPublicUrl(fileUrlOrKey);
-        if (fetched?.resp) {
-          const bytes = await fetched.resp.arrayBuffer();
+        if (fetched) {
+          console.warn("S3 read failed; serving a public signature from the configured bucket");
           return {
-            buffer: Buffer.from(bytes),
+            buffer: fetched.buffer,
             contentType: fetched.contentType,
             key: fetched.key,
           };
         }
       } catch (fallbackErr) {
         if (fallbackErr instanceof ApiError) throw fallbackErr;
+        console.error("Public signature fallback failed:", fallbackErr?.message);
       }
       console.error("S3 get file error:", error?.message);
       throw ApiError.internal("Failed to load file");

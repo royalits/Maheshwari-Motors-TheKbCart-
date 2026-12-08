@@ -85,6 +85,38 @@ describe("invoicePrint helpers", () => {
     }
   });
 
+  it("loads and caches the media proxy signature when the private endpoint fails", async () => {
+    const originalFileReader = globalThis.FileReader;
+    globalThis.FileReader = class {
+      readAsDataURL() {
+        this.result = "data:image/jpeg;base64,PROXY";
+        this.onloadend?.();
+      }
+    };
+    const apiClient = {
+      get: vi.fn(async (path) => {
+        if (path === "/auth/signature") throw new Error("S3 access denied");
+        return { data: new Blob(["jpeg"], { type: "image/jpeg" }) };
+      }),
+    };
+
+    try {
+      const src = "https://example.com/users/signatures/proxy-test.jpeg";
+      expect(await loadImageDataUrl(apiClient, src, "GST")).toBe(
+        "data:image/jpeg;base64,PROXY",
+      );
+      expect(await loadImageDataUrl(apiClient, src, "GST")).toBe(
+        "data:image/jpeg;base64,PROXY",
+      );
+      expect(apiClient.get.mock.calls.map(([path]) => path)).toEqual([
+        "/auth/signature",
+        "/media/signatures/proxy-test.jpeg",
+      ]);
+    } finally {
+      globalThis.FileReader = originalFileReader;
+    }
+  });
+
   it("skips outstanding summary HTTP lookup when skipLookup is true", async () => {
     const apiClient = { get: vi.fn() };
     const result = await resolveLdBalanceAmount({
