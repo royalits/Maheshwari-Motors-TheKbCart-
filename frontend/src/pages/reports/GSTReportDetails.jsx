@@ -51,16 +51,16 @@ const GSTReportDetails = () => {
     filters.type;
 
   const handlePrint = () => {
-    const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
     const marginX = 8;
     const startY = drawBrandedReportHeader(doc, {
       title: "GST Report Details",
-      subtitle: `Type: ${selectedTypeLabel} | From: ${formatDate(filters.dateFrom)} | To: ${formatDate(filters.dateTo)} | Records: ${filteredRows.length}`,
+      subtitle: `Type: ${selectedTypeLabel} | From: ${formatDate(filters.dateFrom)} | To: ${formatDate(filters.dateTo)} | Records: ${displayRows.length}`,
       marginLeft: marginX,
       marginRight: marginX,
     });
 
-    const bodyRows = filteredRows.map((row) => [
+    const bodyRows = displayRows.map((row) => [
       formatDate(row.date),
       row.vno || "-",
       row.acName || "-",
@@ -81,6 +81,9 @@ const GSTReportDetails = () => {
       toNumber(row.cgstAmount, 0).toLocaleString("en-IN"),
       toNumber(row.igstAmount, 0).toLocaleString("en-IN"),
       toNumber(row.net, 0).toLocaleString("en-IN"),
+      row.showBillAmount
+        ? toNumber(row.displayBillAmount, 0).toLocaleString("en-IN")
+        : "-",
     ]);
 
     const footRow = [[
@@ -104,16 +107,17 @@ const GSTReportDetails = () => {
       totals.cgst.toLocaleString("en-IN"),
       totals.igst.toLocaleString("en-IN"),
       totals.net.toLocaleString("en-IN"),
+      totals.billAmount.toLocaleString("en-IN"),
     ]];
 
     autoTable(doc, {
       startY,
-      head: [["Date", "Vno", "Ac Name", "GSTIN", "Item", "HSN", "Pcs", "Rate", "Dis%", "SpDis%", "Item Disc", "Item Dis2", "Dis3", "Taxable", "GST%", "GST Amt", "SGST", "CGST", "IGST", "Net"]],
+      head: [["Date", "Vno", "Ac Name", "GSTIN", "Item", "HSN", "Pcs", "Rate", "Dis%", "SpDis%", "Item Disc", "Item Dis2", "Dis3", "Taxable", "GST%", "GST Amt", "SGST", "CGST", "IGST", "Net", "Net Amt (Bill)"]],
       body: bodyRows,
       foot: footRow,
       styles: {
-        fontSize: 4.8,
-        cellPadding: { top: 1.2, right: 1.0, bottom: 1.2, left: 1.0 },
+        fontSize: 6.2,
+        cellPadding: { top: 1.4, right: 1.1, bottom: 1.4, left: 1.1 },
         lineColor: [203, 213, 225],
         lineWidth: 0.2,
         textColor: [31, 41, 55],
@@ -135,29 +139,30 @@ const GSTReportDetails = () => {
       },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
-        0: { cellWidth: 13, halign: "center" },
-        1: { cellWidth: 11, halign: "left" },
-        2: { cellWidth: 16, halign: "left" },
-        3: { cellWidth: 20, halign: "left" },
-        4: { cellWidth: 15, halign: "left" },
-        5: { cellWidth: 10, halign: "left" },
+        0: { cellWidth: 17, halign: "center" },
+        1: { cellWidth: 10, halign: "left" },
+        2: { cellWidth: 27, halign: "left" },
+        3: { cellWidth: 23, halign: "left" },
+        4: { cellWidth: 24, halign: "left" },
+        5: { cellWidth: 13, halign: "left" },
         6: { cellWidth: 8, halign: "right" },
-        7: { cellWidth: 10, halign: "right" },
-        8: { cellWidth: 8, halign: "right" },
+        7: { cellWidth: 12, halign: "right" },
+        8: { cellWidth: 9, halign: "right" },
         9: { cellWidth: 9, halign: "right" },
-        10: { cellWidth: 9, halign: "right" },
-        11: { cellWidth: 9, halign: "right" },
-        12: { cellWidth: 8, halign: "right" },
-        13: { cellWidth: 11, halign: "right" },
-        14: { cellWidth: 8, halign: "right" },
-        15: { cellWidth: 10, halign: "right" },
-        16: { cellWidth: 9, halign: "right" },
-        17: { cellWidth: 9, halign: "right" },
-        18: { cellWidth: 9, halign: "right" },
-        19: { cellWidth: 12, halign: "right" },
+        10: { cellWidth: 10, halign: "right" },
+        11: { cellWidth: 10, halign: "right" },
+        12: { cellWidth: 9, halign: "right" },
+        13: { cellWidth: 15, halign: "right" },
+        14: { cellWidth: 9, halign: "right" },
+        15: { cellWidth: 13, halign: "right" },
+        16: { cellWidth: 11, halign: "right" },
+        17: { cellWidth: 11, halign: "right" },
+        18: { cellWidth: 11, halign: "right" },
+        19: { cellWidth: 14, halign: "right" },
+        20: { cellWidth: 16, halign: "right" },
       },
       didParseCell: (data) => {
-        const numericColumns = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+        const numericColumns = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
         if (numericColumns.includes(data.column.index)) {
           data.cell.styles.halign = "right";
         }
@@ -166,7 +171,7 @@ const GSTReportDetails = () => {
         }
       },
       margin: { left: marginX, right: marginX, bottom: 18 },
-      tableWidth: 194,
+      tableWidth: 281,
     });
 
     addBrandedReportFooters(doc, { marginLeft: marginX, marginRight: marginX });
@@ -229,9 +234,10 @@ const GSTReportDetails = () => {
               <tr><td>SGST Amount</td><td class="amount">₹${toNumber(row.sgstAmount, 0).toLocaleString()}</td></tr>
               <tr><td>CGST Amount</td><td class="amount">₹${toNumber(row.cgstAmount, 0).toLocaleString()}</td></tr>
               <tr><td>IGST Amount</td><td class="amount">₹${toNumber(row.igstAmount, 0).toLocaleString()}</td></tr>
+              <tr><td>Item Net</td><td class="amount">₹${toNumber(row.net, 0).toLocaleString()}</td></tr>
               <tr style="font-weight: bold; background-color: #f0f0f0;">
-                <td>Net Amount</td>
-                <td class="amount">₹${toNumber(row.net, 0).toLocaleString()}</td>
+                <td>Net Amount (Bill)</td>
+                <td class="amount">₹${toNumber(row.voucherBillAmount ?? row.billAmount, 0).toLocaleString()}</td>
               </tr>
             </tbody>
           </table>
@@ -299,7 +305,8 @@ const GSTReportDetails = () => {
       ["SGST Amount", `₹${toNumber(row.sgstAmount, 0).toLocaleString()}`],
       ["CGST Amount", `₹${toNumber(row.cgstAmount, 0).toLocaleString()}`],
       ["IGST Amount", `₹${toNumber(row.igstAmount, 0).toLocaleString()}`],
-      ["Net Amount", `₹${toNumber(row.net, 0).toLocaleString()}`],
+      ["Item Net", `₹${toNumber(row.net, 0).toLocaleString()}`],
+      ["Net Amount (Bill)", `₹${toNumber(row.voucherBillAmount ?? row.billAmount, 0).toLocaleString()}`],
     ];
 
     autoTable(doc, {
@@ -382,6 +389,10 @@ const GSTReportDetails = () => {
       const mapped = entries.map((e) => ({
         date: e.date,
         vno: e.vno ?? e.v_no ?? "",
+        docId: e.doc_id || "",
+        docKey: e.doc_key || "",
+        billNo: e.bill_no || "",
+        type: e.type || "",
         acName: e.ac_name || "",
         gstin: e.gstin || "",
         itemName: e.item_name || "",
@@ -401,6 +412,11 @@ const GSTReportDetails = () => {
         cgstAmount: toNumber(e.cgst_amount, 0),
         igstAmount: toNumber(e.igst_amount, 0),
         net: toNumber(e.net_amount, 0),
+        billAmount: toNumber(e.bill_amount, 0),
+        voucherBillAmount: toNumber(
+          e.voucher_bill_amount ?? e.bill_amount,
+          0,
+        ),
       }));
 
       setRows(mapped);
@@ -450,41 +466,141 @@ const GSTReportDetails = () => {
         !row.hsnCode.toLowerCase().includes(filters.hsnCode.toLowerCase())
       )
         return false;
-      if (filters.dateFrom && new Date(row.date) < new Date(filters.dateFrom))
-        return false;
-      if (filters.dateTo && new Date(row.date) > new Date(filters.dateTo))
-        return false;
+      if (filters.dateFrom) {
+        const fromDate = new Date(filters.dateFrom);
+        fromDate.setHours(0, 0, 0, 0);
+        if (new Date(row.date) < fromDate) return false;
+      }
+      if (filters.dateTo) {
+        const toDate = new Date(filters.dateTo);
+        toDate.setHours(23, 59, 59, 999);
+        if (new Date(row.date) > toDate) return false;
+      }
       return true;
     });
   }, [rows, filters]);
 
+  const displayRows = useMemo(() => {
+    const seenVoucherKeys = new Set();
+    return filteredRows.map((row, idx) => {
+      const voucherKey =
+        row.docKey || `${row.type || ""}::${row.docId || row.vno || idx}`;
+      const isFirstVoucherRow = !seenVoucherKeys.has(voucherKey);
+      if (isFirstVoucherRow) {
+        seenVoucherKeys.add(voucherKey);
+      }
+      const fullBillAmt = toNumber(row.voucherBillAmount ?? row.billAmount, 0);
+      return {
+        ...row,
+        showBillAmount: isFirstVoucherRow,
+        displayBillAmount: isFirstVoucherRow ? fullBillAmt : 0,
+        voucherBillAmount: fullBillAmt,
+      };
+    });
+  }, [filteredRows]);
+
   const totals = useMemo(() => {
-    const taxable = filteredRows.reduce(
+    const taxable = displayRows.reduce(
       (sum, row) => sum + toNumber(row.taxableAmount, 0),
       0,
     );
-    const gst = filteredRows.reduce(
+    const gst = displayRows.reduce(
       (sum, row) => sum + toNumber(row.gstAmount, 0),
       0,
     );
-    const sgst = filteredRows.reduce(
+    const sgst = displayRows.reduce(
       (sum, row) => sum + toNumber(row.sgstAmount, 0),
       0,
     );
-    const cgst = filteredRows.reduce(
+    const cgst = displayRows.reduce(
       (sum, row) => sum + toNumber(row.cgstAmount, 0),
       0,
     );
-    const igst = filteredRows.reduce(
+    const igst = displayRows.reduce(
       (sum, row) => sum + toNumber(row.igstAmount, 0),
       0,
     );
-    const net = filteredRows.reduce(
+    const net = displayRows.reduce(
       (sum, row) => sum + toNumber(row.net, 0),
       0,
     );
-    return { taxable, gst, sgst, cgst, igst, net };
-  }, [filteredRows]);
+    const billAmount = displayRows.reduce(
+      (sum, row) => sum + toNumber(row.displayBillAmount, 0),
+      0,
+    );
+    return { taxable, gst, sgst, cgst, igst, net, billAmount };
+  }, [displayRows]);
+
+  const renderEntryRow = (row, key) => (
+    <tr key={key} className="border-b last:border-b-0">
+      <td className="px-2 py-1 gst-col-date">{formatDate(row.date)}</td>
+      <td className="px-2 py-1 gst-col-text">{row.vno}</td>
+      <td className="px-2 py-1 gst-col-text gst-col-medium font-semibold">
+        {row.acName}
+      </td>
+      <td className="px-2 py-1 gst-col-text gst-col-gstin">{row.gstin}</td>
+      <td className="px-2 py-1 gst-col-text gst-col-wide">{row.itemName}</td>
+      <td className="px-2 py-1 gst-col-text gst-col-hsn">{row.hsnCode}</td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.pcs, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.rate, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.dis, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.spDis, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.itemDiscount, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.itemDis2, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.dis3, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.taxableAmount, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.gstPercent, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.gstAmount, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.sgstAmount, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.cgstAmount, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.igstAmount, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num">
+        {toNumber(row.net, 0).toLocaleString()}
+      </td>
+      <td className="px-2 py-1 gst-col-num font-semibold text-gray-900">
+        {row.showBillAmount
+          ? toNumber(row.displayBillAmount, 0).toLocaleString("en-IN")
+          : "-"}
+      </td>
+      <td className="px-2 py-1 text-center gst-print-hide">
+        <div className="flex items-center justify-center gap-1">
+          <button
+            onClick={() => handleIndividualPrint(row)}
+            className="p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded"
+            title="Print Individual Report"
+          >
+            <FaPrint size={12} />
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
 
   return (
     <div className="space-y-6">
@@ -663,6 +779,7 @@ const GSTReportDetails = () => {
                 <th className="px-2 py-2 text-right">CGST Amount</th>
                 <th className="px-2 py-2 text-right">IGST Amount</th>
                 <th className="px-2 py-2 text-right">Net</th>
+                <th className="px-2 py-2 text-right">Net Amount (Bill)</th>
                 <th className="px-2 py-2 text-center gst-print-hide">
                   Actions
                 </th>
@@ -673,7 +790,7 @@ const GSTReportDetails = () => {
                 <tr>
                   <td
                     className="px-3 py-6 text-center text-gray-500"
-                    colSpan={21}
+                    colSpan={22}
                   >
                     Loading GST report...
                   </td>
@@ -686,8 +803,29 @@ const GSTReportDetails = () => {
                     { title: "Sale Return", key: "Sale Return" },
                     { title: "Sale", key: "Sale" },
                   ];
-                  return sections.map((sec) => {
-                    const sectionRows = filteredRows.filter((r) => r.type === sec.key);
+                  const knownKeys = new Set(
+                    sections.map((s) => s.key.toLowerCase()),
+                  );
+                  const otherRows = displayRows.filter(
+                    (r) =>
+                      !knownKeys.has(
+                        String(r.type || "").trim().toLowerCase(),
+                      ),
+                  );
+                  const allSections =
+                    otherRows.length > 0
+                      ? [...sections, { title: "Other", key: "__other__" }]
+                      : sections;
+
+                  return allSections.map((sec) => {
+                    const sectionRows =
+                      sec.key === "__other__"
+                        ? otherRows
+                        : displayRows.filter(
+                            (r) =>
+                              String(r.type || "").trim().toLowerCase() ===
+                              sec.key.toLowerCase(),
+                          );
                     if (sectionRows.length === 0) return null;
 
                     const secTaxable = sectionRows.reduce((sum, r) => sum + toNumber(r.taxableAmount, 0), 0);
@@ -696,52 +834,18 @@ const GSTReportDetails = () => {
                     const secCgst = sectionRows.reduce((sum, r) => sum + toNumber(r.cgstAmount, 0), 0);
                     const secIgst = sectionRows.reduce((sum, r) => sum + toNumber(r.igstAmount, 0), 0);
                     const secNet = sectionRows.reduce((sum, r) => sum + toNumber(r.net, 0), 0);
+                    const secBillAmount = sectionRows.reduce((sum, r) => sum + toNumber(r.displayBillAmount, 0), 0);
 
                     return (
                       <React.Fragment key={sec.key}>
                         <tr className="bg-slate-100 border-t border-b border-slate-200">
-                          <td colSpan={21} className="px-3 py-1.5 font-bold text-slate-700 text-xs">
+                          <td colSpan={22} className="px-3 py-1.5 font-bold text-slate-700 text-xs">
                             {sec.title.toUpperCase()} ({sectionRows.length} items)
                           </td>
                         </tr>
-                        {sectionRows.map((row, idx) => (
-                          <tr
-                            key={`${row.vno}-${idx}`}
-                            className="border-b last:border-b-0"
-                          >
-                            <td className="px-2 py-1 gst-col-date">{formatDate(row.date)}</td>
-                            <td className="px-2 py-1 gst-col-text">{row.vno}</td>
-                            <td className="px-2 py-1 gst-col-text gst-col-medium font-semibold">{row.acName}</td>
-                            <td className="px-2 py-1 gst-col-text gst-col-gstin">{row.gstin}</td>
-                            <td className="px-2 py-1 gst-col-text gst-col-wide">{row.itemName}</td>
-                            <td className="px-2 py-1 gst-col-text gst-col-hsn">{row.hsnCode}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.pcs, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.rate, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.dis, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.spDis, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.itemDiscount, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.itemDis2, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.dis3, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.taxableAmount, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.gstPercent, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.gstAmount, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.sgstAmount, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.cgstAmount, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.igstAmount, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 gst-col-num">{toNumber(row.net, 0).toLocaleString()}</td>
-                            <td className="px-2 py-1 text-center gst-print-hide">
-                              <div className="flex items-center justify-center gap-1">
-                                <button
-                                  onClick={() => handleIndividualPrint(row)}
-                                  className="p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded"
-                                  title="Print Individual Report"
-                                >
-                                  <FaPrint size={12} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
+                        {sectionRows.map((row, idx) =>
+                          renderEntryRow(row, `${sec.key}-${row.docKey || row.vno}-${idx}`),
+                        )}
                         <tr className="bg-slate-50 border-b font-bold text-slate-800 border-slate-200">
                           <td colSpan={6} className="px-3 py-1.5 text-center text-xs">
                             SUBTOTAL ({sec.title.toUpperCase()})
@@ -772,6 +876,9 @@ const GSTReportDetails = () => {
                           <td className="px-2 py-1.5 text-right text-xs font-bold text-slate-900">
                             ₹{secNet.toLocaleString()}
                           </td>
+                          <td className="px-2 py-1.5 text-right text-xs font-bold text-slate-900">
+                            ₹{secBillAmount.toLocaleString("en-IN")}
+                          </td>
                           <td className="px-2 py-1.5 gst-print-hide"></td>
                         </tr>
                       </React.Fragment>
@@ -779,78 +886,15 @@ const GSTReportDetails = () => {
                   });
                 })()
               ) : (
-                filteredRows.map((row, idx) => (
-                  <tr
-                    key={`${row.vno}-${idx}`}
-                    className="border-b last:border-b-0"
-                  >
-                    <td className="px-2 py-1 gst-col-date">{formatDate(row.date)}</td>
-                    <td className="px-2 py-1 gst-col-text">{row.vno}</td>
-                    <td className="px-2 py-1 gst-col-text gst-col-medium font-semibold">{row.acName}</td>
-                    <td className="px-2 py-1 gst-col-text gst-col-gstin">{row.gstin}</td>
-                    <td className="px-2 py-1 gst-col-text gst-col-wide">{row.itemName}</td>
-                    <td className="px-2 py-1 gst-col-text gst-col-hsn">{row.hsnCode}</td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.pcs, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.rate, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.dis, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.spDis, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.itemDiscount, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.itemDis2, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.dis3, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.taxableAmount, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.gstPercent, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.gstAmount, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.sgstAmount, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.cgstAmount, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.igstAmount, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 gst-col-num">
-                      {toNumber(row.net, 0).toLocaleString()}
-                    </td>
-                    <td className="px-2 py-1 text-center gst-print-hide">
-                      <div className="flex items-center justify-center gap-1">
-                        <button
-                          onClick={() => handleIndividualPrint(row)}
-                          className="p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded"
-                          title="Print Individual Report"
-                        >
-                          <FaPrint size={12} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                displayRows.map((row, idx) =>
+                  renderEntryRow(row, `${row.docKey || row.vno}-${idx}`),
+                )
               )}
-              {!loading && filteredRows.length === 0 && (
+              {!loading && displayRows.length === 0 && (
                 <tr>
                   <td
                     className="px-3 py-6 text-center text-gray-500"
-                    colSpan={21}
+                    colSpan={22}
                   >
                     No GST report entries found
                   </td>
@@ -864,7 +908,7 @@ const GSTReportDetails = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               Records:{" "}
-              <span className="font-semibold">{filteredRows.length}</span>
+              <span className="font-semibold">{displayRows.length}</span>
             </div>
             <div>
               Taxable:{" "}
@@ -897,9 +941,15 @@ const GSTReportDetails = () => {
               </span>
             </div>
             <div>
-              Net:{" "}
+              Item Net:{" "}
               <span className="font-semibold">
                 ₹{totals.net.toLocaleString()}
+              </span>
+            </div>
+            <div>
+              Net Amount (Bill):{" "}
+              <span className="font-semibold text-gray-900">
+                ₹{totals.billAmount.toLocaleString("en-IN")}
               </span>
             </div>
           </div>

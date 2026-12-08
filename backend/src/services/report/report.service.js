@@ -1268,10 +1268,38 @@ class ReportService {
         .sort({ date: 1 })
         .lean();
 
+      const billIds = [
+        ...new Set(
+          challans
+            .map((ch) => ch.bill_id)
+            .filter(Boolean)
+            .map((id) => String(id)),
+        ),
+      ];
+      const linkedBills =
+        billIds.length > 0 ?
+          await Bill.find({ _id: { $in: billIds }, user_id: uid })
+            .select("_id bill_no amount")
+            .lean()
+        : [];
+      const billById = new Map(
+        linkedBills.map((b) => [String(b._id), b]),
+      );
+
       for (const ch of challans) {
+        const linkedBill = ch.bill_id ? billById.get(String(ch.bill_id)) : null;
         docs.push({
           ...ch,
           _src: ch.challan_type === "sale" ? "Sale" : "Purchase",
+          _doc_key:
+            linkedBill?._id ?
+              `bill:${linkedBill._id}`
+            : `challan:${ch._id}`,
+          _doc_id: String(linkedBill?._id || ch._id),
+          _bill_no: linkedBill?.bill_no || ch.challan_no || "",
+          _voucher_bill_amount: round2(
+            linkedBill?.amount ?? ch.amount ?? 0,
+          ),
         });
       }
     }
@@ -1291,10 +1319,15 @@ class ReportService {
         .lean();
 
       for (const r of returns) {
+        const srcLabel =
+          r.return_type === "sale_return" ? "Sale Return" : "Purchase Return";
         docs.push({
           ...r,
-          _src:
-            r.return_type === "sale_return" ? "Sale Return" : "Purchase Return",
+          _src: srcLabel,
+          _doc_key: `return:${r._id}`,
+          _doc_id: String(r._id),
+          _bill_no: r.return_no || "",
+          _voucher_bill_amount: round2(r.total_amount ?? 0),
         });
       }
     }
@@ -1302,12 +1335,14 @@ class ReportService {
     docs.sort((a, b) => new Date(a.date) - new Date(b.date));
 
     const rows = [];
+    const seenDocBillKeys = new Set();
     let totalTaxable = 0;
     let totalGst = 0;
     let totalSgst = 0;
     let totalCgst = 0;
     let totalIgst = 0;
     let totalNet = 0;
+    let totalBillAmount = 0;
 
     for (const doc of docs) {
       const contact = doc.contact_id || {};
@@ -1370,6 +1405,16 @@ class ReportService {
         }
 
         const netAmt = round2(taxableAmt + gstAmt);
+        const docKey = doc._doc_key || `${doc._src}:${doc._id}`;
+        const voucherBillAmount = round2(
+          doc._voucher_bill_amount ?? doc.amount ?? doc.total_amount ?? 0,
+        );
+        const isFirstRowForDoc = !seenDocBillKeys.has(docKey);
+        if (isFirstRowForDoc) {
+          seenDocBillKeys.add(docKey);
+          totalBillAmount += voucherBillAmount;
+        }
+        const rowBillAmount = isFirstRowForDoc ? voucherBillAmount : 0;
 
         totalTaxable += taxableAmt;
         totalGst += gstAmt;
@@ -1381,6 +1426,9 @@ class ReportService {
         rows.push({
           date: doc.date,
           vno: doc.id,
+          doc_id: doc._doc_id || String(doc._id || ""),
+          doc_key: docKey,
+          bill_no: doc._bill_no || "",
           type: doc._src,
           ac_name: contactName,
           gstin: contactGstin,
@@ -1400,6 +1448,8 @@ class ReportService {
           cgst_amount: cgst,
           igst_amount: igst,
           net_amount: netAmt,
+          bill_amount: rowBillAmount,
+          voucher_bill_amount: voucherBillAmount,
         });
       }
     }
@@ -1413,6 +1463,7 @@ class ReportService {
         cgst: round2(totalCgst),
         igst: round2(totalIgst),
         net: round2(totalNet),
+        bill_amount: round2(totalBillAmount),
       },
     };
   }
