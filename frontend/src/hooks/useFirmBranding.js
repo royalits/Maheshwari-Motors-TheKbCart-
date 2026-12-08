@@ -108,6 +108,17 @@ export const useFirmBranding = () => {
         bankRef?.bank_branch,
         profileFirm?.bank_branch, firmData?.bank_branch, selectedFirm?.bank_branch,
       ),
+      signature: pick(
+        profileFirm?.signature,
+        profileFirm?.signature_url,
+        profileFirm?.signatureUrl,
+        firmData?.signature,
+        firmData?.signature_url,
+        firmData?.signatureUrl,
+        selectedFirm?.signature,
+        user?.signature,
+      ),
+      firm_type: isNonGst ? 'NON_GST' : 'GST',
     };
   }, [user, selectedFirm]);
 };

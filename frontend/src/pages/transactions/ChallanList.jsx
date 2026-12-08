@@ -8,6 +8,7 @@ import {
   FaTrash,
   FaDownload,
   FaPrint,
+  FaSpinner,
 } from "react-icons/fa";
 import { DataTable, Modal, DeleteConfirmDialog } from "../../components/common";
 import { Button, Input } from "../../components/ui";
@@ -23,6 +24,10 @@ import {
 } from "../../services/apiUtils";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import {
+  openPendingPrintWindow,
+  showPdfPrintPreview,
+} from "../../utils/invoicePrint";
 import {
   getFinancialYearStartDate,
   getFinancialYearStartDisplayDate,
@@ -79,6 +84,15 @@ const ChallanList = () => {
   });
   const [validationError, setValidationError] = useState("");
   const [tableLoading, setTableLoading] = useState(true);
+  const [activeChallanPdfAction, setActiveChallanPdfAction] = useState(null);
+  const downloadingChallanId =
+    activeChallanPdfAction?.action === "download" ?
+      activeChallanPdfAction.id
+    : null;
+  const printingChallanId =
+    activeChallanPdfAction?.action === "print" ?
+      activeChallanPdfAction.id
+    : null;
 
   const defaultDates = getDefaultDateRange();
 
@@ -559,16 +573,28 @@ const ChallanList = () => {
       showToast("Invalid challan selected", "error");
       return;
     }
+    if (
+      activeChallanPdfAction?.id === challan.id &&
+      activeChallanPdfAction?.action === action
+    ) {
+      return;
+    }
+
+    setActiveChallanPdfAction({ id: challan.id, action });
+    const pendingPrintWindow =
+      action === "print" ? openPendingPrintWindow() : null;
+    let previewAttached = false;
 
     let challanData = challan?.raw || {};
     try {
-      const challanRes = await api.get(`/challans/${challan.id}`);
-      challanData = getResponseData(challanRes) || challanData;
-    } catch (err) {
-      console.error("Failed to fetch challan details for PDF:", err);
-      showToast("Failed to load challan details for PDF", "error");
-      return;
-    }
+      try {
+        const challanRes = await api.get(`/challans/${challan.id}`);
+        challanData = getResponseData(challanRes) || challanData;
+      } catch (err) {
+        console.error("Failed to fetch challan details for PDF:", err);
+        showToast("Failed to load challan details for PDF", "error");
+        return;
+      }
 
     const doc = new jsPDF({
       orientation: "portrait",
@@ -947,15 +973,29 @@ const ChallanList = () => {
     if (action === "download") {
       doc.save(outputFileName);
     } else {
-      doc.autoPrint();
-      const previewUrl = doc.output("bloburl");
-      const previewWindow = window.open(previewUrl, "_blank");
-      if (!previewWindow) {
-        showToast(
-          "Popup blocked. Please allow popups for print preview.",
-          "error",
-        );
+      const opened = showPdfPrintPreview(doc, {
+        previewWindow: pendingPrintWindow,
+        onPopupBlocked: () => {
+          showToast(
+            "Popup blocked. Please allow popups for print preview.",
+            "error",
+          );
+        },
+      });
+      if (opened) previewAttached = true;
+    }
+    } catch (error) {
+      console.error("Failed to generate challan PDF:", error);
+      showToast("Failed to generate PDF", "error");
+    } finally {
+      if (
+        pendingPrintWindow &&
+        !previewAttached &&
+        !pendingPrintWindow.closed
+      ) {
+        pendingPrintWindow.close();
       }
+      setActiveChallanPdfAction(null);
     }
   };
 
@@ -1049,16 +1089,32 @@ const ChallanList = () => {
         "bg-red-600 text-white hover:bg-red-700 p-1 sm:p-1.5 md:p-2 text-xs",
     },
     {
-      label: <FaDownload size={10} className="sm:size-3 md:size-4" />,
+      label: (challan) =>
+        downloadingChallanId === challan?.id ? (
+          <FaSpinner size={10} className="sm:size-3 md:size-4 animate-spin" />
+        ) : (
+          <FaDownload size={10} className="sm:size-3 md:size-4" />
+        ),
       onClick: (challan) => generateChallanPDF(challan, "download"),
+      disabled: (challan) => activeChallanPdfAction?.id === challan?.id,
+      title: (challan) =>
+        downloadingChallanId === challan?.id ? "Downloading..." : "Download PDF",
       className:
-        "bg-green-600 text-white hover:bg-green-700 p-1 sm:p-1.5 md:p-2 text-xs",
+        "bg-green-600 text-white hover:bg-green-700 p-1 sm:p-1.5 md:p-2 text-xs flex items-center justify-center disabled:opacity-60",
     },
     {
-      label: <FaPrint size={10} className="sm:size-3 md:size-4" />,
+      label: (challan) =>
+        printingChallanId === challan?.id ? (
+          <FaSpinner size={10} className="sm:size-3 md:size-4 animate-spin" />
+        ) : (
+          <FaPrint size={10} className="sm:size-3 md:size-4" />
+        ),
       onClick: (challan) => generateChallanPDF(challan, "print"),
+      disabled: (challan) => activeChallanPdfAction?.id === challan?.id,
+      title: (challan) =>
+        printingChallanId === challan?.id ? "Preparing print..." : "Print Challan",
       className:
-        "bg-cyan-600 text-white hover:bg-cyan-700 p-1 sm:p-1.5 md:p-2 text-xs",
+        "bg-cyan-600 text-white hover:bg-cyan-700 p-1 sm:p-1.5 md:p-2 text-xs flex items-center justify-center disabled:opacity-60",
     },
   ];
 

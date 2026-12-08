@@ -9,6 +9,7 @@ import {
   FaChevronUp,
   FaCalendarAlt,
   FaPlus,
+  FaSpinner,
 } from "react-icons/fa";
 import { Button, SearchableSelect } from "../../components/ui";
 import useStore from "../../store";
@@ -24,6 +25,13 @@ import {
   drawInvoiceTable,
   drawInvoiceCellText,
 } from "../../utils/invoicePagination";
+import {
+  loadImageDataUrl,
+  openPendingPrintWindow,
+  preloadSignatureDataUrl,
+  resolveLdBalanceAmount,
+  showPdfPrintPreview,
+} from "../../utils/invoicePrint";
 import {
   getResponseData,
   getResponseList,
@@ -206,71 +214,6 @@ const getFinancialYearLabel = (value) => {
   const startYear =
     date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1;
   return `${String(startYear).slice(-2)}-${String(startYear + 1).slice(-2)}`;
-};
-
-const loadImageDataUrl = async (src, firmType) => {
-  const imageSrc = String(src || "").trim();
-  if (!imageSrc) return "";
-  try {
-    const params = {};
-    if (firmType) params.firmType = firmType;
-    const response = await api.get("/auth/signature", {
-      params,
-      responseType: "blob",
-    });
-    const blob = response.data;
-    return await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result || ""));
-      reader.onerror = () => resolve("");
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    // Fall back to direct image loading.
-  }
-
-  return new Promise((resolve) => {
-    if (imageSrc.startsWith("data:image")) return resolve(imageSrc);
-
-    const image = new Image();
-    image.crossOrigin = "anonymous";
-    image.onload = () => {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        const context = canvas.getContext("2d");
-        context.drawImage(image, 0, 0);
-        resolve(canvas.toDataURL("image/png"));
-      } catch {
-        resolve("");
-      }
-    };
-    image.onerror = () => resolve("");
-    image.src = imageSrc;
-  });
-};
-
-const resolveLdBalanceAmount = async ({
-  apiClient,
-  contactId,
-  currentAmount,
-  currentBillId,
-}) => {
-  const amount = Number(currentAmount) || 0;
-  try {
-    if (!contactId) return amount;
-    const response = await apiClient.get(`/outstanding/${contactId}/summary`, {
-      skipCache: true,
-    });
-    const summary = getResponseData(response) || {};
-    const existingDue = Math.max(0, Number(summary.total_due) || 0);
-    const totalDue = currentBillId ? existingDue : existingDue + amount;
-    return Math.max(0, Math.round(totalDue));
-  } catch (error) {
-    console.error("Failed to resolve LD balance:", error);
-    return Math.max(0, Math.round(amount));
-  }
 };
 
 const resolveFirmPrintData = (selectedFirm, user) => {
@@ -561,6 +504,14 @@ const BillForm = () => {
   const [isResolvingScannerInput, setIsResolvingScannerInput] = useState(false);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isPrintingPreview, setIsPrintingPreview] = useState(false);
+
+  useEffect(() => {
+    const profileFirm = resolveFirmPrintData(selectedFirm, user);
+    const sig = firmBranding.signature || profileFirm.signature;
+    const resolvedFirmType = firmBranding.firm_type || profileFirm.firm_type;
+    preloadSignatureDataUrl(api, sig, resolvedFirmType);
+  }, [firmBranding.signature, firmBranding.firm_type, selectedFirm, user]);
   const [duplicateBillMessage, setDuplicateBillMessage] = useState("");
   const [editLockInfo, setEditLockInfo] = useState({
     contactLocked: false,
@@ -3100,6 +3051,7 @@ const BillForm = () => {
   };
 
   const handlePrint = async () => {
+    if (isPrintingPreview) return;
     const contactId = getResolvedContactId();
     if (!contactId || bill.items.length === 0) {
       showToast(
@@ -3109,67 +3061,82 @@ const BillForm = () => {
       return;
     }
 
-    let party = getResolvedContact();
-    const fetchedParty = await fetchPartyDetails(contactId);
-    if (fetchedParty) {
-      party = { ...party, ...fetchedParty };
-    }
-    const transport = loadedTransports.find((t) => t.id === bill.transportId);
-    const agent = loadedAgents.find((a) => a.id === bill.agent);
-    const fromBank = loadedBanks.find((bank) => bank.id === bill.from_bank);
+    setIsPrintingPreview(true);
+    const pendingPrintWindow = openPendingPrintWindow();
+    let previewAttached = false;
 
-    let lastPaymentDate = "N/A";
-    let lastPaymentAmount = 0;
     try {
-      if (contactId) {
-        const paymentRes = await api.get(`/transactions/last-payment`, {
-          params: {
-            contact_id: contactId,
-            is_gst: effectiveGstType === 1 ? 1 : 0,
-          },
-          skipCache: true,
-        });
-        const paymentData = getResponseData(paymentRes);
-        if (paymentData?.last_payment_date) {
-          const date = new Date(paymentData.last_payment_date);
-          if (!Number.isNaN(date.getTime())) {
-            const dd = String(date.getDate()).padStart(2, "0");
-            const mm = String(date.getMonth() + 1).padStart(2, "0");
-            const yyyy = date.getFullYear();
-            lastPaymentDate = `${dd}-${mm}-${yyyy}`;
-          }
-        }
-        if (
-          paymentData?.last_payment_amount !== undefined &&
-          paymentData?.last_payment_amount !== null
-        ) {
-          lastPaymentAmount = Number(paymentData.last_payment_amount) || 0;
+      let party = getResolvedContact();
+      const skipBookSummary =
+        bill.contactType === "me" || isBookOrCashOrBank(party);
+      const profileFirm = resolveFirmPrintData(selectedFirm, user);
+      const resolvedFirm = {
+        ...profileFirm,
+        ...firmBranding,
+        signature: firmBranding.signature || profileFirm.signature,
+      };
+
+      const [fetchedParty, paymentRes, signatureImage, ldSummaryRes] =
+        await Promise.all([
+          fetchPartyDetails(contactId),
+          api
+            .get(`/transactions/last-payment`, {
+              params: {
+                contact_id: contactId,
+                is_gst: effectiveGstType === 1 ? 1 : 0,
+              },
+              skipCache: true,
+            })
+            .catch((error) => {
+              console.error("Failed to fetch last payment:", error);
+              return null;
+            }),
+          loadImageDataUrl(api, resolvedFirm.signature, resolvedFirm.firm_type),
+          !skipBookSummary ?
+            api
+              .get(`/outstanding/${contactId}/summary`, { skipCache: true })
+              .catch((error) => {
+                console.error("Failed to resolve LD balance:", error);
+                return null;
+              })
+          : Promise.resolve(null),
+        ]);
+
+      if (fetchedParty) {
+        party = { ...party, ...fetchedParty };
+      }
+      const transport = loadedTransports.find((t) => t.id === bill.transportId);
+      const agent = loadedAgents.find((a) => a.id === bill.agent);
+      const fromBank = loadedBanks.find((bank) => bank.id === bill.from_bank);
+
+      let lastPaymentDate = "N/A";
+      let lastPaymentAmount = 0;
+      const paymentData = getResponseData(paymentRes);
+      if (paymentData?.last_payment_date) {
+        const date = new Date(paymentData.last_payment_date);
+        if (!Number.isNaN(date.getTime())) {
+          const dd = String(date.getDate()).padStart(2, "0");
+          const mm = String(date.getMonth() + 1).padStart(2, "0");
+          const yyyy = date.getFullYear();
+          lastPaymentDate = `${dd}-${mm}-${yyyy}`;
         }
       }
-    } catch (error) {
-      console.error("Failed to fetch last payment:", error);
-    }
+      if (
+        paymentData?.last_payment_amount !== undefined &&
+        paymentData?.last_payment_amount !== null
+      ) {
+        lastPaymentAmount = Number(paymentData.last_payment_amount) || 0;
+      }
 
-    const toMandatoryText = (val) => String(val || "--").trim();
-    const formatDateDDMMYYYY = (value) => {
-      const date = value ? new Date(value) : new Date();
-      if (Number.isNaN(date.getTime())) return "";
-      const dd = String(date.getDate()).padStart(2, "0");
-      const mm = String(date.getMonth() + 1).padStart(2, "0");
-      const yyyy = String(date.getFullYear());
-      return `${dd}-${mm}-${yyyy}`;
-    };
-
-    const profileFirm = resolveFirmPrintData(selectedFirm, user);
-    const resolvedFirm = {
-      ...profileFirm,
-      ...firmBranding,
-      signature: firmBranding.signature || profileFirm.signature,
-    };
-    const signatureImage = await loadImageDataUrl(
-      resolvedFirm.signature,
-      resolvedFirm.firm_type,
-    );
+      const toMandatoryText = (val) => String(val || "--").trim();
+      const formatDateDDMMYYYY = (value) => {
+        const date = value ? new Date(value) : new Date();
+        if (Number.isNaN(date.getTime())) return "";
+        const dd = String(date.getDate()).padStart(2, "0");
+        const mm = String(date.getMonth() + 1).padStart(2, "0");
+        const yyyy = String(date.getFullYear());
+        return `${dd}-${mm}-${yyyy}`;
+      };
     const firmName = resolvedFirm.name || "";
     const firmAddress = resolvedFirm.address || "";
     const firmPhone = resolvedFirm.phone || "";
@@ -3800,21 +3767,13 @@ const BillForm = () => {
     );
     const amountInWords = numberToWords(printNetAmount) + " Rupees Only";
     const netPreviewAmount = printNetAmount;
-    const rawPartyBalance =
-      Number(
-        party?.balance ??
-          party?.ledger_balance ??
-          party?.closing_balance ??
-          party?.outstanding_balance ??
-          party?.due_amount ??
-          0,
-      ) || 0;
     const ledgerBalance = await resolveLdBalanceAmount({
       apiClient: api,
       contactId,
       currentAmount: printNetAmount,
-      currentBillId: isEditMode ? id : "",
-      contactBalance: rawPartyBalance,
+      addCurrentIfUnsaved: !isEditMode,
+      skipLookup: isBookOrCashOrBank(party),
+      summaryResponse: ldSummaryRes,
     });
 
     if (!isGstBill) {
@@ -4132,14 +4091,17 @@ const BillForm = () => {
         invoiceBottomY - 3.2,
         { align: "right" },
       );
-      const previewUrl = compactDoc.output("bloburl");
-      const previewWindow = window.open(previewUrl, "_blank");
-      if (!previewWindow) {
-        showToast(
-          "Popup blocked. Please allow popups for print preview.",
-          "error",
-        );
-      }
+      const opened = showPdfPrintPreview(compactDoc, {
+        previewWindow: pendingPrintWindow,
+        autoPrint: false,
+        onPopupBlocked: () => {
+          showToast(
+            "Popup blocked. Please allow popups for print preview.",
+            "error",
+          );
+        },
+      });
+      if (opened) previewAttached = true;
       return;
     }
 
@@ -4567,13 +4529,29 @@ const BillForm = () => {
     });
 
 
-    const previewUrl = doc.output("bloburl");
-    const previewWindow = window.open(previewUrl, "_blank");
-    if (!previewWindow) {
-      showToast(
-        "Popup blocked. Please allow popups for print preview.",
-        "error",
-      );
+    const opened = showPdfPrintPreview(doc, {
+      previewWindow: pendingPrintWindow,
+      autoPrint: false,
+      onPopupBlocked: () => {
+        showToast(
+          "Popup blocked. Please allow popups for print preview.",
+          "error",
+        );
+      },
+    });
+    if (opened) previewAttached = true;
+    } catch (error) {
+      console.error("Failed to generate print preview:", error);
+      showToast("Failed to generate print preview", "error");
+    } finally {
+      if (
+        pendingPrintWindow &&
+        !previewAttached &&
+        !pendingPrintWindow.closed
+      ) {
+        pendingPrintWindow.close();
+      }
+      setIsPrintingPreview(false);
     }
   };
 
@@ -6587,11 +6565,22 @@ const BillForm = () => {
           </Button>
           <Button
             onClick={handlePrint}
-            disabled={!getResolvedContactId() || bill.items.length === 0}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700"
+            disabled={
+              isPrintingPreview || !getResolvedContactId() || bill.items.length === 0
+            }
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60"
           >
-            <FaPrint />
-            Print Preview
+            {isPrintingPreview ? (
+              <>
+                <FaSpinner className="animate-spin" />
+                Preparing Print...
+              </>
+            ) : (
+              <>
+                <FaPrint />
+                Print Preview
+              </>
+            )}
           </Button>
           <Button
             variant="outline"

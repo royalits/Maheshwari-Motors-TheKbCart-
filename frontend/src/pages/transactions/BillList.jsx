@@ -39,6 +39,15 @@ import {
   drawInvoiceTable,
   drawInvoiceCellText,
 } from "../../utils/invoicePagination";
+import {
+  hasCompletePrintableBill,
+  isBookContact,
+  loadImageDataUrl,
+  openPendingPrintWindow,
+  preloadSignatureDataUrl,
+  resolveLdBalanceAmount,
+  showPdfPrintPreview,
+} from "../../utils/invoicePrint";
 
 import useFirmBranding from "../../hooks/useFirmBranding";
 import {
@@ -346,70 +355,6 @@ const normalizeSelectedFirmKey = (value) =>
     .toUpperCase()
     .replace(/[-\s]/g, "_");
 
-const loadImageDataUrl = async (src, firmType) => {
-  const imageSrc = String(src || "").trim();
-  if (!imageSrc) return "";
-  try {
-    const params = {};
-    if (firmType) params.firmType = firmType;
-    const response = await api.get("/auth/signature", {
-      params,
-      responseType: "blob",
-    });
-    const blob = response.data;
-    return await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result || ""));
-      reader.onerror = () => resolve("");
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    // Fall back to direct image loading.
-  }
-
-  return new Promise((resolve) => {
-    if (imageSrc.startsWith("data:image")) return resolve(imageSrc);
-    const image = new Image();
-    image.crossOrigin = "anonymous";
-    image.onload = () => {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        canvas.getContext("2d").drawImage(image, 0, 0);
-        resolve(canvas.toDataURL("image/png"));
-      } catch {
-        resolve("");
-      }
-    };
-    image.onerror = () => resolve("");
-    image.src = imageSrc;
-  });
-};
-
-const resolveLdBalanceAmount = async ({
-  apiClient,
-  contactId,
-  currentAmount,
-}) => {
-  const amount = Number(currentAmount) || 0;
-  try {
-    if (!contactId) return amount;
-    const response = await apiClient.get(`/outstanding/${contactId}/summary`, {
-      skipCache: true,
-    });
-    const summary = getResponseData(response) || {};
-    const totalDue = Number(summary.total_due);
-    if (Number.isFinite(totalDue)) {
-      return Math.max(0, Math.round(totalDue));
-    }
-    return Math.max(0, Math.round(amount));
-  } catch (error) {
-    console.error("Failed to resolve LD balance:", error);
-    return Math.max(0, Math.round(amount));
-  }
-};
-
 const resolveFirmPrintData = (selectedFirm, user) => {
   const selectedKey = normalizeSelectedFirmKey(
     selectedFirm?.id ||
@@ -571,9 +516,20 @@ const BillList = () => {
     vehicleNumber: "",
   });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
-  const [downloadingBillId, setDownloadingBillId] = useState(null);
+  const [activeBillPdfAction, setActiveBillPdfAction] = useState(null);
   const [showSummaryMetrics, setShowSummaryMetrics] = useState(false);
   const [summaryScope, setSummaryScope] = useState("current_month");
+  const downloadingBillId =
+    activeBillPdfAction?.action === "download" ? activeBillPdfAction.id : null;
+  const printingBillId =
+    activeBillPdfAction?.action === "print" ? activeBillPdfAction.id : null;
+
+  useEffect(() => {
+    const profileFirm = resolveFirmPrintData(selectedFirm, user);
+    const sig = firmBranding.signature || profileFirm.signature;
+    const firmType = firmBranding.firm_type || profileFirm.firm_type;
+    preloadSignatureDataUrl(api, sig, firmType);
+  }, [firmBranding.signature, firmBranding.firm_type, selectedFirm, user]);
 
   const getBillSortTime = (item) => {
     const raw = item?.date || item?.raw?.date || item?.createdAt || "";
@@ -1031,30 +987,82 @@ const BillList = () => {
       showToast("Invalid bill selected", "error");
       return;
     }
-
-    if (action === "download") {
-      setDownloadingBillId(bill.id);
+    if (
+      activeBillPdfAction?.id === bill.id &&
+      activeBillPdfAction?.action === action
+    ) {
+      return;
     }
 
-    let billData = bill?.raw || {};
+    setActiveBillPdfAction({ id: bill.id, action });
+
+    const initialRaw = bill?.raw || {};
+    const preContact = initialRaw?.contact_id || {};
+    const initialContactId = getEntityId(preContact) || bill?.partyId || "";
+    const initialIsGst = Number(initialRaw?.is_gst ?? bill?.gstType ?? 1) === 1;
+    const initialIsBook = isBookContact(preContact);
+    const pendingPrintWindow =
+      action === "print" && !initialIsGst ? openPendingPrintWindow() : null;
+    let previewAttached = false;
+
+    const profileFirm = resolveFirmPrintData(selectedFirm, user);
+    const resolvedFirm = {
+      ...profileFirm,
+      ...firmBranding,
+      signature: firmBranding.signature || profileFirm.signature,
+    };
+
+    const needsBillFetch = !hasCompletePrintableBill(initialRaw);
+
+    let billData = initialRaw;
     try {
-      try {
-        const response = await api.get(`/bills/${bill.id}`);
-        billData = getResponseData(response) || billData;
-      } catch (error) {
-        console.error("Failed to fetch bill details for PDF:", error);
+      const [billRes, signatureImage, paymentRes, prefetchedLdBalance] =
+        await Promise.all([
+          needsBillFetch ?
+            api.get(`/bills/${bill.id}`).catch((error) => ({ __error: error }))
+          : Promise.resolve(null),
+          loadImageDataUrl(api, resolvedFirm.signature, resolvedFirm.firm_type),
+          initialContactId ?
+            api
+              .get(`/transactions/last-payment`, {
+                params: {
+                  contact_id: initialContactId,
+                  is_gst: initialIsGst ? 1 : 0,
+                },
+                skipCache: true,
+              })
+              .catch((error) => {
+                console.error("Failed to fetch last payment:", error);
+                return null;
+              })
+          : Promise.resolve(null),
+          initialContactId && !initialIsBook ?
+            resolveLdBalanceAmount({
+              apiClient: api,
+              contactId: initialContactId,
+              currentAmount: bill?.amount ?? initialRaw?.amount ?? 0,
+            })
+          : Promise.resolve(0),
+        ]);
+
+      if (billRes?.__error) {
+        console.error("Failed to fetch bill details for PDF:", billRes.__error);
         showToast("Failed to load bill details for PDF", "error");
         return;
       }
 
-    const challans =
-      Array.isArray(billData?.challan_ids) ?
-        billData.challan_ids.filter(Boolean)
-      : [];
-    if (challans.length === 0) {
-      showToast("No challan found in this bill", "error");
-      return;
-    }
+      if (billRes) {
+        billData = getResponseData(billRes) || billData;
+      }
+
+      const challans =
+        Array.isArray(billData?.challan_ids) ?
+          billData.challan_ids.filter(Boolean)
+        : [];
+      if (challans.length === 0) {
+        showToast("No challan found in this bill", "error");
+        return;
+      }
 
     const toMandatoryText = (value, fallback = "--") => {
       if (value === 0) return "0";
@@ -1125,16 +1133,6 @@ const BillList = () => {
       return "--";
     };
 
-    const profileFirm = resolveFirmPrintData(selectedFirm, user);
-    const resolvedFirm = {
-      ...profileFirm,
-      ...firmBranding,
-      signature: firmBranding.signature || profileFirm.signature,
-    };
-    const signatureImage = await loadImageDataUrl(
-      resolvedFirm.signature,
-      resolvedFirm.firm_type,
-    );
     const firmName = toMandatoryText(resolvedFirm.name || "");
     const firmAddress = toMandatoryText(resolvedFirm.address);
     const firmPhone = toMandatoryText(resolvedFirm.phone);
@@ -1159,8 +1157,8 @@ const BillList = () => {
     ).slice(-2)}`;
 
     let contact = buildPrintableContact(billData?.contact_id || {});
-    const contactId = getEntityId(contact) || bill?.partyId || "";
-    if (contactId) {
+    const contactId = getEntityId(contact) || initialContactId;
+    if (contactId && !contact?.name) {
       try {
         const contactRes = await api.get(`/contacts/${contactId}`);
         const fullContact = getResponseData(contactRes);
@@ -1173,11 +1171,10 @@ const BillList = () => {
     }
     const transport = billData?.transport_id || {};
 
-    let lastPaymentDate = "N/A";
-    let lastPaymentAmount = 0;
-    try {
-      if (contactId) {
-        const paymentRes = await api.get(`/transactions/last-payment`, {
+    let resolvedPaymentRes = paymentRes;
+    if (!resolvedPaymentRes && contactId && contactId !== initialContactId) {
+      try {
+        resolvedPaymentRes = await api.get(`/transactions/last-payment`, {
           params: {
             contact_id: contactId,
             is_gst:
@@ -1185,19 +1182,22 @@ const BillList = () => {
           },
           skipCache: true,
         });
-        const paymentData = getResponseData(paymentRes);
-        if (paymentData?.last_payment_date) {
-          lastPaymentDate = formatDateDDMMYYYY(paymentData.last_payment_date);
-        }
-        if (
-          paymentData?.last_payment_amount !== undefined &&
-          paymentData?.last_payment_amount !== null
-        ) {
-          lastPaymentAmount = toNumberValue(paymentData.last_payment_amount, 0);
-        }
+      } catch (error) {
+        console.error("Failed to fetch last payment:", error);
       }
-    } catch (error) {
-      console.error("Failed to fetch last payment:", error);
+    }
+
+    let lastPaymentDate = "N/A";
+    let lastPaymentAmount = 0;
+    const paymentData = getResponseData(resolvedPaymentRes);
+    if (paymentData?.last_payment_date) {
+      lastPaymentDate = formatDateDDMMYYYY(paymentData.last_payment_date);
+    }
+    if (
+      paymentData?.last_payment_amount !== undefined &&
+      paymentData?.last_payment_amount !== null
+    ) {
+      lastPaymentAmount = toNumberValue(paymentData.last_payment_amount, 0);
     }
 
     const receiverName = toMandatoryText(
@@ -1374,92 +1374,116 @@ const BillList = () => {
           2,
       ) || 2;
 
-    const parsedItems = await Promise.all(
-      challans.flatMap((challan) => {
-        const challanItems = Array.isArray(challan?.items) ? challan.items : [];
-        return challanItems.map(async (item) => {
-          const itemRef = item?.item_id || {};
-          const itemId = getEntityId(itemRef) || getEntityId(item?.item_id);
-
-          // Fetch full item details if hsn_id is not populated
-          let fullItemRef = itemRef;
-          if (itemId && !itemRef?.hsn_id?.hsn_code && !itemRef?.hsn_code) {
-            try {
-              const itemRes = await api.get(`/items/${itemId}`);
-              fullItemRef = getResponseData(itemRes) || itemRef;
-            } catch {
-              /* use existing itemRef */
-            }
-          }
-
-          const itemName =
-            fullItemRef?.item_name ||
-            fullItemRef?.name ||
-            itemRef?.item_name ||
-            itemRef?.name ||
-            item?.item_name ||
-            item?.remark ||
-            "";
-          const hsn =
-            fullItemRef?.hsn_id?.hsn_code ||
-            fullItemRef?.hsn_id?.code ||
-            fullItemRef?.hsn_code ||
-            fullItemRef?.hsn ||
-            itemRef?.hsn_id?.hsn_code ||
-            itemRef?.hsn_code ||
-            itemRef?.hsn ||
-            item?.hsn_code ||
-            item?.hsn ||
-            "";
-          const remark = item?.remark || item?.remarks || "";
-          const itemCode =
-            fullItemRef?.item_id ||
-            fullItemRef?.itemId ||
-            itemRef?.item_id ||
-            itemRef?.itemId ||
-            item?.item_code ||
-            item?.source_item_code ||
-            fullItemRef?.barcode ||
-            itemRef?.barcode ||
-            "";
-          const description =
-            printOption === 2 ?
-              toMandatoryText(remark || itemName, "Item")
-            : toMandatoryText(itemCode, "Item");
-
-          const quantity = toNumberValue(item?.quantity, 0);
-          const rate = toNumberValue(item?.rate, 0);
-          const discount = toNumberValue(item?.discount, 0);
-          const specialDiscount = toNumberValue(item?.special_discount, 0);
-          const itemDiscount = toNumberValue(item?.item_discount, 0);
-          const itemDis2 = toNumberValue(item?.item_dis2, 0);
-          const dis3 = toNumberValue(item?.dis3, 0);
-          const taxable = toNumberValue(item?.taxable_amount, 0);
-          const taxPercent = toNumberValue(item?.gst_percent, 0);
-          const taxAmount = toNumberValue(item?.gst_amount, 0);
-          const calculatedAmount = taxable + taxAmount;
-          const amount = toNumberValue(item?.amount, calculatedAmount);
-          const netRate = quantity !== 0 ? amount / quantity : 0;
-
-          return {
-            description,
-            hsn,
-            quantity,
-            rate,
-            discount,
-            specialDiscount,
-            itemDiscount,
-            itemDis2,
-            dis3,
-            taxable,
-            taxPercent,
-            taxAmount,
-            amount,
-            netRate,
-          };
-        });
-      }),
+    const missingItemIds = Array.from(
+      new Set(
+        challans.flatMap((challan) =>
+          (Array.isArray(challan?.items) ? challan.items : [])
+            .map((item) => {
+              const itemRef = item?.item_id || {};
+              const itemId = getEntityId(itemRef) || getEntityId(item?.item_id);
+              const needsLookup =
+                itemId && !("hsn_id" in itemRef) && !itemRef?.hsn_code;
+              return needsLookup ? String(itemId) : "";
+            })
+            .filter(Boolean),
+        ),
+      ),
     );
+
+    const fetchedItemMap = new Map();
+    if (missingItemIds.length > 0) {
+      await Promise.all(
+        missingItemIds.map(async (id) => {
+          try {
+            const itemRes = await api.get(`/items/${id}`);
+            const itemData = getResponseData(itemRes);
+            if (itemData) {
+              fetchedItemMap.set(String(id), itemData);
+            }
+          } catch {
+            /* use existing itemRef */
+          }
+        }),
+      );
+    }
+
+    const parsedItems = challans.flatMap((challan) => {
+      const challanItems = Array.isArray(challan?.items) ? challan.items : [];
+      return challanItems.map((item) => {
+        const itemRef = item?.item_id || {};
+        const itemId = getEntityId(itemRef) || getEntityId(item?.item_id);
+        const fullItemRef =
+          (itemId && fetchedItemMap.get(String(itemId))) || itemRef;
+
+        const itemName =
+          fullItemRef?.item_name ||
+          fullItemRef?.name ||
+          itemRef?.item_name ||
+          itemRef?.name ||
+          item?.item_name ||
+          item?.remark ||
+          "";
+        const hsn =
+          fullItemRef?.hsn_id?.hsn_code ||
+          fullItemRef?.hsn_id?.code ||
+          fullItemRef?.brand_id?.hsn_id?.hsn_code ||
+          fullItemRef?.hsn_code ||
+          fullItemRef?.hsn ||
+          itemRef?.hsn_id?.hsn_code ||
+          itemRef?.brand_id?.hsn_id?.hsn_code ||
+          itemRef?.hsn_code ||
+          itemRef?.hsn ||
+          item?.hsn_code ||
+          item?.hsn ||
+          "";
+        const remark = item?.remark || item?.remarks || "";
+        const itemCode =
+          fullItemRef?.item_id ||
+          fullItemRef?.itemId ||
+          itemRef?.item_id ||
+          itemRef?.itemId ||
+          item?.item_code ||
+          item?.source_item_code ||
+          fullItemRef?.barcode ||
+          itemRef?.barcode ||
+          "";
+        const description =
+          printOption === 2 ?
+            toMandatoryText(remark || itemName, "Item")
+          : toMandatoryText(itemCode, "Item");
+
+        const quantity = toNumberValue(item?.quantity, 0);
+        const rate = toNumberValue(item?.rate, 0);
+        const discount = toNumberValue(item?.discount, 0);
+        const specialDiscount = toNumberValue(item?.special_discount, 0);
+        const itemDiscount = toNumberValue(item?.item_discount, 0);
+        const itemDis2 = toNumberValue(item?.item_dis2, 0);
+        const dis3 = toNumberValue(item?.dis3, 0);
+        const taxable = toNumberValue(item?.taxable_amount, 0);
+        const taxPercent = toNumberValue(item?.gst_percent, 0);
+        const taxAmount = toNumberValue(item?.gst_amount, 0);
+        const calculatedAmount = taxable + taxAmount;
+        const amount = toNumberValue(item?.amount, calculatedAmount);
+        const netRate = quantity !== 0 ? amount / quantity : 0;
+
+        return {
+          description,
+          hsn,
+          quantity,
+          rate,
+          discount,
+          specialDiscount,
+          itemDiscount,
+          itemDis2,
+          dis3,
+          taxable,
+          taxPercent,
+          taxAmount,
+          amount,
+          netRate,
+        };
+      });
+    });
 
     const hideDiscountColumns =
       localStorage.getItem("hide_discount_columns") !== "false";
@@ -1593,22 +1617,16 @@ const BillList = () => {
       }
       return `${rupeesText} ONLY`;
     })();
-    const rawPartyBalance = toNumberValue(
-      contact?.balance ??
-        contact?.ledger_balance ??
-        contact?.closing_balance ??
-        contact?.outstanding_balance ??
-        contact?.due_amount ??
-        billData?.closing_balance ??
-        billData?.outstanding_balance,
-      0,
-    );
-    const ledgerBalance = await resolveLdBalanceAmount({
-      apiClient: api,
-      contactId,
-      currentAmount: netTotal,
-      contactBalance: rawPartyBalance,
-    });
+    const resolvedIsBook = isBookContact(contact);
+    const ledgerBalance =
+      resolvedIsBook ? 0
+      : contactId === initialContactId && !initialIsBook ? prefetchedLdBalance
+      : await resolveLdBalanceAmount({
+          apiClient: api,
+          contactId,
+          currentAmount: netTotal,
+          skipLookup: resolvedIsBook,
+        });
 
     const safeBillNo = String(billNo || bill?.billNo || bill?.id).replace(
       /[^\w-]+/g,
@@ -1939,15 +1957,16 @@ const BillList = () => {
       if (action === "download") {
         compactDoc.save(outputFileName);
       } else {
-        compactDoc.autoPrint();
-        const previewUrl = compactDoc.output("bloburl");
-        const previewWindow = window.open(previewUrl, "_blank");
-        if (!previewWindow) {
-          showToast(
-            "Popup blocked. Please allow popups for print preview.",
-            "error",
-          );
-        }
+        const opened = showPdfPrintPreview(compactDoc, {
+          previewWindow: pendingPrintWindow,
+          onPopupBlocked: () => {
+            showToast(
+              "Popup blocked. Please allow popups for print preview.",
+              "error",
+            );
+          },
+        });
+        if (opened) previewAttached = true;
       }
       return;
     }
@@ -2722,23 +2741,29 @@ const BillList = () => {
     if (action === "download") {
       doc.save(outputFileName);
     } else {
-      doc.autoPrint();
-      const previewUrl = doc.output("bloburl");
-      const previewWindow = window.open(previewUrl, "_blank");
-      if (!previewWindow) {
-        showToast(
-          "Popup blocked. Please allow popups for print preview.",
-          "error",
-        );
-      }
+      const opened = showPdfPrintPreview(doc, {
+        previewWindow: pendingPrintWindow,
+        onPopupBlocked: () => {
+          showToast(
+            "Popup blocked. Please allow popups for print preview.",
+            "error",
+          );
+        },
+      });
+      if (opened) previewAttached = true;
     }
   } catch (error) {
     console.error("Failed to generate PDF:", error);
     showToast("Failed to generate PDF", "error");
   } finally {
-    if (action === "download") {
-      setDownloadingBillId(null);
+    if (
+      pendingPrintWindow &&
+      !previewAttached &&
+      !pendingPrintWindow.closed
+    ) {
+      pendingPrintWindow.close();
     }
+    setActiveBillPdfAction(null);
   }
 };
 
@@ -2833,17 +2858,25 @@ const BillList = () => {
           <FaDownload size={10} className="sm:size-3 md:size-4" />
         ),
       onClick: (bill) => generateBillPDF(bill, "download"),
-      disabled: (bill) => downloadingBillId === bill?.id,
+      disabled: (bill) => activeBillPdfAction?.id === bill?.id,
       title: (bill) =>
         downloadingBillId === bill?.id ? "Downloading..." : "Download PDF",
       className:
-        "bg-green-600 text-white hover:bg-green-700 p-1 sm:p-1.5 md:p-2 text-xs flex items-center justify-center",
+        "bg-green-600 text-white hover:bg-green-700 p-1 sm:p-1.5 md:p-2 text-xs flex items-center justify-center disabled:opacity-60",
     },
     {
-      label: <FaPrint size={10} className="sm:size-3 md:size-4" />,
+      label: (bill) =>
+        printingBillId === bill?.id ? (
+          <FaSpinner size={10} className="sm:size-3 md:size-4 animate-spin" />
+        ) : (
+          <FaPrint size={10} className="sm:size-3 md:size-4" />
+        ),
       onClick: (bill) => generateBillPDF(bill, "print"),
+      disabled: (bill) => activeBillPdfAction?.id === bill?.id,
+      title: (bill) =>
+        printingBillId === bill?.id ? "Preparing print..." : "Print Bill",
       className:
-        "bg-cyan-600 text-white hover:bg-cyan-700 p-1 sm:p-1.5 md:p-2 text-xs",
+        "bg-cyan-600 text-white hover:bg-cyan-700 p-1 sm:p-1.5 md:p-2 text-xs flex items-center justify-center disabled:opacity-60",
     },
   ];
 

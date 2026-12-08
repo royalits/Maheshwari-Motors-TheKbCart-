@@ -972,6 +972,57 @@ class BillService {
     };
   }
 
+  _getBillDetailPopulate({ includePaymentBanks = false } = {}) {
+    const itemHsnPopulate = [
+      { path: "hsn_id", select: "hsn_code gst_rate" },
+      {
+        path: "brand_id",
+        select: "hsn_id",
+        populate: { path: "hsn_id", select: "hsn_code gst_rate" },
+      },
+    ];
+
+    const populate = [
+      {
+        path: "contact_id",
+        select:
+          "name phone type balance gst_balance nongst_balance transport_charge transport_id gstin reg_number pan pan_number state_code area area_id city state address",
+        populate: [
+          { path: "area_id", select: "city state pincode" },
+          { path: "agent_id", select: "name" },
+        ],
+      },
+      { path: "transport_id", select: "name phone gstin" },
+      {
+        path: "challan_ids",
+        select: includePaymentBanks
+          ? undefined
+          : "challan_no challan_type date amount print_option items",
+        populate: {
+          path: "items.item_id",
+          select:
+            "item_name alias description hsn_id brand_id barcode item_id sale_rate gst_percent stock physical_stock logical_stock",
+          populate: itemHsnPopulate,
+        },
+      },
+      {
+        path: "auto_bill_items.item_id",
+        select:
+          "item_name alias description hsn_id brand_id barcode item_id sale_rate gst_percent stock physical_stock logical_stock",
+        populate: itemHsnPopulate,
+      },
+    ];
+
+    if (includePaymentBanks) {
+      populate.push({
+        path: "payment_entries.bank_id",
+        select: "bank_name account_number ifsc_code",
+      });
+    }
+
+    return populate;
+  }
+
   async getBills(userId, isGst, query) {
     const filter = { user_id: userId, is_gst: isGst };
 
@@ -995,29 +1046,7 @@ class BillService {
 
     const result = await Pagination.paginate(Bill, filter, {
       ...convertedQuery,
-      populate: [
-        {
-          path: "contact_id",
-          select:
-            "name phone type balance transport_charge transport_id gstin reg_number area area_id city state address",
-          populate: { path: "area_id", select: "city state pincode" },
-        },
-        { path: "transport_id", select: "name phone gstin" },
-        {
-          path: "challan_ids",
-          select: "challan_no challan_type date amount print_option items",
-          populate: {
-            path: "items.item_id",
-            select:
-              "item_name barcode item_id sale_rate gst_percent stock physical_stock logical_stock",
-          },
-        },
-        {
-          path: "auto_bill_items.item_id",
-          select:
-            "item_name barcode item_id sale_rate gst_percent stock physical_stock logical_stock",
-        },
-      ],
+      populate: this._getBillDetailPopulate({ includePaymentBanks: false }),
       sort: convertedQuery.sort || { date: -1, bill_no: -1, createdAt: -1 },
     });
 
@@ -1036,31 +1065,9 @@ class BillService {
     };
     if (financialYearId) filter.financial_year_id = financialYearId;
 
-    const bill = await Bill.findOne(filter)
-      .populate({
-        path: "contact_id",
-        select:
-          "name phone type balance transport_charge transport_id gstin reg_number area area_id city state address",
-        populate: { path: "area_id", select: "city state pincode" },
-      })
-      .populate("transport_id")
-      .populate({
-        path: "challan_ids",
-        populate: {
-          path: "items.item_id",
-          select:
-            "item_name alias description hsn_id stock physical_stock logical_stock",
-        },
-      })
-      .populate({
-        path: "auto_bill_items.item_id",
-        select:
-          "item_name alias description hsn_id barcode item_id sale_rate gst_percent stock physical_stock logical_stock",
-      })
-      .populate(
-        "payment_entries.bank_id",
-        "bank_name account_number ifsc_code",
-      );
+    const bill = await Bill.findOne(filter).populate(
+      this._getBillDetailPopulate({ includePaymentBanks: true }),
+    );
 
     if (!bill) throw ApiError.notFound("Bill not found");
     return this._applyAutoBillSnapshotToBill(bill);

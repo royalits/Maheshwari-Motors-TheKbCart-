@@ -8,6 +8,7 @@ import s3Config from "../../config/s3.js";
 import env from "../../config/env.js";
 import { ApiError } from "../../utils/index.js";
 import crypto from "crypto";
+import { Readable } from "stream";
 
 class S3Service {
   constructor() {
@@ -116,6 +117,34 @@ class S3Service {
     }
   }
 
+  _resolvePublicUrl(fileUrlOrKey) {
+    const trimmed = String(fileUrlOrKey || "").trim();
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    const key = this.extractKey(trimmed);
+    if (!key || !this.bucketName) return "";
+    const region = env.AWS_REGION || "ap-south-1";
+    return `https://${this.bucketName}.s3.${region}.amazonaws.com/${key}`;
+  }
+
+  async _fetchPublicUrl(fileUrlOrKey) {
+    const publicUrl = this._resolvePublicUrl(fileUrlOrKey);
+    if (!publicUrl) return null;
+    const resp = await fetch(publicUrl);
+    if (!resp.ok) {
+      if (resp.status === 404) {
+        throw ApiError.notFound("File not found in storage");
+      }
+      throw new Error(`HTTP ${resp.status} while fetching public S3 object`);
+    }
+    const contentLengthHeader = resp.headers.get("content-length");
+    return {
+      resp,
+      contentType: resp.headers.get("content-type") || "application/octet-stream",
+      contentLength: contentLengthHeader ? Number(contentLengthHeader) : undefined,
+      key: this.extractKey(fileUrlOrKey),
+    };
+  }
+
   async getFileStream(fileUrlOrKey) {
     try {
       const key = this.extractKey(fileUrlOrKey);
@@ -137,6 +166,19 @@ class S3Service {
     } catch (error) {
       if (error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404) {
         throw ApiError.notFound("File not found in storage");
+      }
+      try {
+        const fetched = await this._fetchPublicUrl(fileUrlOrKey);
+        if (fetched?.resp?.body) {
+          return {
+            stream: Readable.fromWeb(fetched.resp.body),
+            contentType: fetched.contentType,
+            contentLength: fetched.contentLength,
+            key: fetched.key,
+          };
+        }
+      } catch (fallbackErr) {
+        if (fallbackErr instanceof ApiError) throw fallbackErr;
       }
       console.error("S3 get file stream error:", error?.message);
       throw ApiError.internal("Failed to load file stream");
@@ -164,6 +206,19 @@ class S3Service {
     } catch (error) {
       if (error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404) {
         throw ApiError.notFound("File not found in storage");
+      }
+      try {
+        const fetched = await this._fetchPublicUrl(fileUrlOrKey);
+        if (fetched?.resp) {
+          const bytes = await fetched.resp.arrayBuffer();
+          return {
+            buffer: Buffer.from(bytes),
+            contentType: fetched.contentType,
+            key: fetched.key,
+          };
+        }
+      } catch (fallbackErr) {
+        if (fallbackErr instanceof ApiError) throw fallbackErr;
       }
       console.error("S3 get file error:", error?.message);
       throw ApiError.internal("Failed to load file");

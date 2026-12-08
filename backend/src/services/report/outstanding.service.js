@@ -64,131 +64,133 @@ class OutstandingService {
       throw ApiError.badRequest("Invalid contact ID");
     }
 
-    const contact = await Contact.findOne({
-      _id: contactId,
-      user_id: userId,
-      type: { $in: ["party", "supplier"] },
-    })
-      .select("id name city balance gst_balance nongst_balance type address state agent_id area_id")
-      .populate([
-        { path: "agent_id", select: "name" },
-      ])
-      .lean();
+    const contactObjectId = new mongoose.Types.ObjectId(contactId);
+    const userObjectId = new mongoose.Types.ObjectId(userId);
+    const fyMatch = this._financialYearMatch(financialYearId);
+
+    const [contact, summaryList, unlinkedReturns, unsettledTxns] = await Promise.all([
+      Contact.findOne({
+        _id: contactId,
+        user_id: userId,
+        type: { $in: ["party", "supplier"] },
+      })
+        .select("id name city balance gst_balance nongst_balance type address state agent_id area_id")
+        .populate([{ path: "agent_id", select: "name" }])
+        .lean(),
+      Bill.aggregate([
+        {
+          $match: {
+            contact_id: contactObjectId,
+            user_id: userObjectId,
+            is_gst: isGst,
+            ...fyMatch,
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            total_amount: { $sum: "$amount" },
+            total_paid: { $sum: "$paid_amount" },
+            total_discount: { $sum: { $ifNull: ["$settlement_discount", 0] } },
+            total_due: {
+              $sum: {
+                $cond: [
+                  { $eq: ["$payment_status", "due"] },
+                  {
+                    $subtract: [
+                      "$amount",
+                      {
+                        $add: [
+                          { $ifNull: ["$paid_amount", 0] },
+                          { $ifNull: ["$return_amount", 0] },
+                          { $ifNull: ["$settlement_discount", 0] },
+                        ],
+                      },
+                    ],
+                  },
+                  0,
+                ],
+              },
+            },
+            total_overpaid: {
+              $sum: {
+                $cond: [
+                  {
+                    $gt: [
+                      { $ifNull: ["$paid_amount", 0] },
+                      {
+                        $subtract: [
+                          "$amount",
+                          {
+                            $add: [
+                              { $ifNull: ["$return_amount", 0] },
+                              { $ifNull: ["$settlement_discount", 0] },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    $subtract: [
+                      { $ifNull: ["$paid_amount", 0] },
+                      {
+                        $subtract: [
+                          "$amount",
+                          {
+                            $add: [
+                              { $ifNull: ["$return_amount", 0] },
+                              { $ifNull: ["$settlement_discount", 0] },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  0,
+                ],
+              },
+            },
+            total_bills: { $sum: 1 },
+            due_count: {
+              $sum: { $cond: [{ $in: ["$payment_status", ["due", "overpaid"]] }, 1, 0] },
+            },
+            settled_count: {
+              $sum: {
+                $cond: [{ $eq: ["$payment_status", "paid"] }, 1, 0],
+              },
+            },
+          },
+        },
+      ]),
+      Return.aggregate([
+        {
+          $match: {
+            contact_id: contactObjectId,
+            user_id: userObjectId,
+            is_gst: isGst,
+            bill_id: null,
+            ...fyMatch,
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            total_unlinked: { $sum: "$total_amount" },
+          },
+        },
+      ]),
+      transactionService.getUnsettledTransactions(
+        contactId,
+        userId,
+        isGst,
+      ),
+    ]);
 
     if (!contact) throw ApiError.notFound("Contact not found");
 
     contact.balance = isGst === 1 || isGst === true ? (contact.gst_balance || 0) : (contact.nongst_balance || 0);
-
-    const [summary] = await Bill.aggregate([
-      {
-        $match: {
-          contact_id: new mongoose.Types.ObjectId(contactId),
-          user_id: new mongoose.Types.ObjectId(userId),
-          is_gst: isGst,
-          ...this._financialYearMatch(financialYearId),
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total_amount: { $sum: "$amount" },
-          total_paid: { $sum: "$paid_amount" },
-          total_discount: { $sum: { $ifNull: ["$settlement_discount", 0] } },
-          total_due: {
-            $sum: {
-              $cond: [
-                { $eq: ["$payment_status", "due"] },
-                {
-                  $subtract: [
-                    "$amount",
-                    {
-                      $add: [
-                        { $ifNull: ["$paid_amount", 0] },
-                        { $ifNull: ["$return_amount", 0] },
-                        { $ifNull: ["$settlement_discount", 0] },
-                      ],
-                    },
-                  ],
-                },
-                0,
-              ],
-            },
-          },
-          total_overpaid: {
-            $sum: {
-              $cond: [
-                {
-                  $gt: [
-                    { $ifNull: ["$paid_amount", 0] },
-                    {
-                      $subtract: [
-                        "$amount",
-                        {
-                          $add: [
-                            { $ifNull: ["$return_amount", 0] },
-                            { $ifNull: ["$settlement_discount", 0] },
-                          ],
-                        },
-                      ],
-                    },
-                  ],
-                },
-                {
-                  $subtract: [
-                    { $ifNull: ["$paid_amount", 0] },
-                    {
-                      $subtract: [
-                        "$amount",
-                        {
-                          $add: [
-                            { $ifNull: ["$return_amount", 0] },
-                            { $ifNull: ["$settlement_discount", 0] },
-                          ],
-                        },
-                      ],
-                    },
-                  ],
-                },
-                0,
-              ],
-            },
-          },
-          total_bills: { $sum: 1 },
-          due_count: {
-            $sum: { $cond: [{ $in: ["$payment_status", ["due", "overpaid"]] }, 1, 0] },
-          },
-          settled_count: {
-            $sum: {
-              $cond: [{ $eq: ["$payment_status", "paid"] }, 1, 0],
-            },
-          },
-        },
-      },
-    ]);
-
-    const unlinkedReturns = await Return.aggregate([
-      {
-        $match: {
-          contact_id: new mongoose.Types.ObjectId(contactId),
-          user_id: new mongoose.Types.ObjectId(userId),
-          is_gst: isGst,
-          bill_id: null,
-          ...this._financialYearMatch(financialYearId),
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total_unlinked: { $sum: "$total_amount" },
-        },
-      },
-    ]);
-
-    const unsettledTxns = await transactionService.getUnsettledTransactions(
-      contactId,
-      userId,
-      isGst
-    );
+    const [summary] = summaryList;
     const totalUnsettled = (unsettledTxns || []).reduce(
       (sum, t) => sum + (t.remaining_amount ?? t.unsettled_amount ?? t.amount ?? 0),
       0
