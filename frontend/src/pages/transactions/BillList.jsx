@@ -2058,7 +2058,7 @@ const BillList = () => {
     });
     cursorY += 7.5;
 
-    const detailSectionHeight = 32;
+    const detailSectionHeight = 26;
     const splitX = margin + contentWidth * 0.53;
     doc.setTextColor(0, 0, 0);
     doc.rect(margin, cursorY, contentWidth, detailSectionHeight);
@@ -2068,8 +2068,8 @@ const BillList = () => {
     doc.setFontSize(9.5);
     const leftX = margin + 1.8;
     const rightX = splitX + 1.8;
-    const baseLineY = cursorY + 6;
-    const rowGap = 6;
+    const baseLineY = cursorY + 5.2;
+    const rowGap = 5.4;
 
     doc.text(`Invoice No : ${billNo} (${financialYear})`, leftX, baseLineY);
     doc.text(`Invoice Date : ${invoiceDate}`, leftX, baseLineY + rowGap);
@@ -2126,7 +2126,7 @@ const BillList = () => {
     doc.text("Details Of Consignee (Shipped To)", splitX + 1.8, cursorY + 5.2);
     cursorY += 7.5;
 
-    const partyBoxHeight = 52;
+    const partyBoxHeight = 42;
     doc.setTextColor(0, 0, 0);
     doc.rect(margin, cursorY, contentWidth, partyBoxHeight);
     doc.line(splitX, cursorY, splitX, cursorY + partyBoxHeight);
@@ -2136,63 +2136,63 @@ const BillList = () => {
     const leftPartyX = margin + 1.8;
     const rightPartyX = splitX + 1.8;
 
-    doc.text(`Name : ${receiverName}`, leftPartyX, cursorY + 6.5);
+    doc.text(`Name : ${receiverName}`, leftPartyX, cursorY + 5.5);
     doc.setFont("times", "normal");
     doc.text(
       doc.splitTextToSize(receiverAddress, contentWidth * 0.48),
       leftPartyX,
-      cursorY + 12.5,
+      cursorY + 10.5,
     );
-    doc.text(`City : ${receiverCity}`, leftPartyX, cursorY + 24.5);
+    doc.text(`City : ${receiverCity}`, leftPartyX, cursorY + 21);
     if (isGstBill) {
-      doc.text(`Pin : ${receiverPin}`, leftPartyX + 32, cursorY + 24.5);
-      doc.text(`Phone : ${receiverPhone}`, leftPartyX, cursorY + 29.2);
-      doc.text(`GSTIN : ${receiverGstin}`, leftPartyX, cursorY + 34);
-      doc.text(`PAN No. : ${receiverPan}`, leftPartyX + 62, cursorY + 34);
+      doc.text(`Pin : ${receiverPin}`, leftPartyX + 32, cursorY + 21);
+      doc.text(`Phone : ${receiverPhone}`, leftPartyX, cursorY + 25.5);
+      doc.text(`GSTIN : ${receiverGstin}`, leftPartyX, cursorY + 30.5);
+      doc.text(`PAN No. : ${receiverPan}`, leftPartyX + 62, cursorY + 30.5);
       doc.setFont("times", "bold");
-      doc.text(`State : ${receiverState}`, leftPartyX, cursorY + 41);
+      doc.text(`State : ${receiverState}`, leftPartyX, cursorY + 36.5);
       doc.text(
         `State Code : ${receiverStateCode}`,
         leftPartyX + 62,
-        cursorY + 41,
+        cursorY + 36.5,
       );
     } else {
-      doc.text(`Phone : ${receiverPhone}`, leftPartyX, cursorY + 29.2);
+      doc.text(`Phone : ${receiverPhone}`, leftPartyX, cursorY + 25.5);
     }
 
     doc.setFont("times", "bold");
-    doc.text(`Name : ${consigneeName}`, rightPartyX, cursorY + 6.5);
+    doc.text(`Name : ${consigneeName}`, rightPartyX, cursorY + 5.5);
     doc.setFont("times", "normal");
     doc.text(
       doc.splitTextToSize(consigneeAddress, contentWidth * 0.48),
       rightPartyX,
-      cursorY + 12.5,
+      cursorY + 10.5,
     );
-    doc.text(`City : ${consigneeCity}`, rightPartyX, cursorY + 24.5);
+    doc.text(`City : ${consigneeCity}`, rightPartyX, cursorY + 21);
     if (isGstBill) {
-      doc.text(`Pin : ${consigneePin}`, rightPartyX + 32, cursorY + 24.5);
-      doc.text(`GSTIN : ${consigneeGstin}`, rightPartyX, cursorY + 34);
-      doc.text(`PAN No. : ${consigneePan}`, rightPartyX + 56, cursorY + 34);
+      doc.text(`Pin : ${consigneePin}`, rightPartyX + 32, cursorY + 21);
+      doc.text(`GSTIN : ${consigneeGstin}`, rightPartyX, cursorY + 30.5);
+      doc.text(`PAN No. : ${consigneePan}`, rightPartyX + 56, cursorY + 30.5);
       doc.setFont("times", "bold");
-      doc.text(`State : ${consigneeState}`, rightPartyX, cursorY + 41);
+      doc.text(`State : ${consigneeState}`, rightPartyX, cursorY + 36.5);
       doc.text(
         `State Code : ${consigneeStateCode}`,
         rightPartyX + 56,
-        cursorY + 41,
+        cursorY + 36.5,
       );
     }
 
     cursorY += partyBoxHeight;
 
-    doc.rect(margin, cursorY, contentWidth, 8);
-    doc.line(splitX, cursorY, splitX, cursorY + 8);
+    doc.rect(margin, cursorY, contentWidth, 6.5);
+    doc.line(splitX, cursorY, splitX, cursorY + 6.5);
     doc.setFont("times", "bold");
     doc.setFontSize(9.5);
     doc.setTextColor(0, 0, 0);
     doc.text(
       `Order No : ${toMandatoryText(challanNos)}`,
       margin + 1.8,
-      cursorY + 5.3,
+      cursorY + 4.5,
     );
     doc.text(
       `Broker : ${toMandatoryText(
@@ -2202,9 +2202,9 @@ const BillList = () => {
           contact?.agent_id?.name,
       )}`,
       splitX + 1.8,
-      cursorY + 5.3,
+      cursorY + 4.5,
     );
-    cursorY += 8;
+    cursorY += 6.5;
 
     const cellPad = 0.6;
     const fs = hideDiscountColumns ? 8 : 7;
@@ -2319,12 +2319,13 @@ const BillList = () => {
       columnRightEdges.push(runningX);
     });
 
-    const totalRowHeight = 13;
-    const midBlockHeight = 32;
-    const wordsRowHeight = 8;
+    const totalRowHeight = 8.5;
+    const midBlockHeight = 25;
+    const wordsRowHeight = 7.5;
     const breakdownRowCount = 1 + (isGstBill ? 2 : 0) + (transportCharge > 0 ? 1 : 0);
-    const amountBoxHeight = 8 + breakdownRowCount * 4 + 11 + 1;
-    const termsBlockHeight = 16 + amountBoxHeight + 2 + 30;
+    const amountBoxHeight = 7 + breakdownRowCount * 3.8 + 9.5 + 1;
+    const signatureHeight = 24;
+    const termsBlockHeight = 13 + amountBoxHeight + 1.5 + signatureHeight;
     const netAmountSectionWidth = 44;
     doc.setFont("times", "bold");
     doc.setFontSize(9.2);
@@ -2605,15 +2606,14 @@ const BillList = () => {
     // --- Amount Breakdown box ---
     const rightColX = termsSplitX;
     const rightColWidth = summaryRightX - rightColX;
-    const signatureHeight = 30;
     const signatureLineY = termsY + footerHeight - signatureHeight;
-    const abRowH = 4;
+    const abRowH = 3.8;
     const abRows = 1 + (isGstBill ? 2 : 0) + (transportCharge > 0 ? 1 : 0);
-    const abBoxTitleH = 8;
-    const abBoxNetH = 11;
+    const abBoxTitleH = 7;
+    const abBoxNetH = 9.5;
     const abBoxPadB = 1;
     const abBoxH = abBoxTitleH + abRows * abRowH + abBoxNetH + abBoxPadB;
-    const amountBoxY = termsY + 16;
+    const amountBoxY = termsY + 13;
     const amountBoxW = rightColWidth;
 
     doc.setDrawColor(0, 0, 0);
@@ -2623,21 +2623,21 @@ const BillList = () => {
     doc.setFont("times", "bold");
     doc.setFontSize(8);
     doc.setTextColor(...blue);
-    doc.text("Amount Breakdown", rightColX + amountBoxW / 2, amountBoxY + 5, {
+    doc.text("Amount Breakdown", rightColX + amountBoxW / 2, amountBoxY + 4.5, {
       align: "center",
     });
     doc.setDrawColor(...blue);
     doc.setLineWidth(0.2);
     doc.line(
       rightColX + 1,
-      amountBoxY + 6.5,
+      amountBoxY + 6,
       rightColX + amountBoxW - 1,
-      amountBoxY + 6.5,
+      amountBoxY + 6,
     );
 
     const abLabelX = rightColX + 2;
     const abValueX = rightColX + amountBoxW - 2;
-    let abY = amountBoxY + abBoxTitleH + 2;
+    let abY = amountBoxY + abBoxTitleH + 1.8;
 
     const drawAbRow = (label, value, bold = false) => {
       doc.setFont("times", bold ? "bold" : "normal");
@@ -2660,7 +2660,7 @@ const BillList = () => {
     doc.setDrawColor(0, 0, 0);
     doc.setLineWidth(0.3);
     doc.line(abLabelX, abY + 0.5, abValueX, abY + 0.5);
-    abY += 3;
+    abY += 2.8;
     drawAbRow("Net Amount", String(formatAmount(netTotal)), true);
 
     // --- Signature area ---
@@ -2678,18 +2678,18 @@ const BillList = () => {
     doc.text(
       `For : ${firmName.toUpperCase()}`,
       rightSectionCenterX,
-      signatureLineY + 8,
+      signatureLineY + 6.5,
       { align: "center" },
     );
     if (signatureImage) {
       try {
         let imgWidth = 52;
-        let imgHeight = 11;
+        let imgHeight = 9.5;
         try {
           const props = doc.getImageProperties(signatureImage);
           const aspect = props.width / props.height;
           const maxW = 52;
-          const maxH = 11;
+          const maxH = 9.5;
           if (aspect > maxW / maxH) {
             imgWidth = maxW;
             imgHeight = maxW / aspect;
@@ -2704,7 +2704,7 @@ const BillList = () => {
           signatureImage,
           "PNG",
           rightSectionCenterX - imgWidth / 2,
-          signatureLineY + 10.5,
+          signatureLineY + 8.5,
           imgWidth,
           imgHeight,
         );

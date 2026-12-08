@@ -163,6 +163,63 @@ describe("invoice pagination", () => {
     });
   });
 
+  const gstTableOptions = (count, startY = 126.5) => {
+    const widths = [7, 42, 14, 10, 14, 9, 9, 10, 10, 10, 14, 10, 14, 9, 16];
+    return {
+      head: [["Sr.", "Item Description", "HSN", "Qty", "Rate", "D1%", "D2%", "I1", "I2", "D3RS", "Net Rate", "Taxable", "Tax%", "TaxAmt", "Amount"]],
+      body: Array.from({ length: count }, (_, i) => [
+        String(i + 1), `SKU-${String(i + 1).padStart(4, "0")}`, "8421", "40", "240.00",
+        "0", "0", "0", "0", "4719", "144", "4881", "18", "879", "5760",
+      ]),
+      startY,
+      margin: { left: 6, right: 6 },
+      tableWidth: 198,
+      styles: { font: "times", fontSize: 7, minCellHeight: 4.5, cellPadding: { top: 0.6, bottom: 0.6, left: 1.2, right: 1.2 } },
+      headStyles: { fontSize: 7.2, cellPadding: 1.5 },
+      columnStyles: Object.fromEntries(widths.map((width, i) => [i, { cellWidth: width, halign: i === 1 ? "left" : "right" }])),
+    };
+  };
+
+  it("fits 2 to 10 compact GST items on one page without stretching row height", () => {
+    [2, 10].forEach((count) => {
+      const doc = new jsPDF({ unit: "mm", format: "a4" });
+      const finalY = drawInvoiceTable(doc, gstTableOptions(count), 107.5);
+
+      expect(doc.getNumberOfPages()).toBe(1);
+      expect(itemCounts(doc)).toEqual([count]);
+      expect(finalY + 107.5).toBeLessThanOrEqual(doc.internal.pageSize.getHeight() - 6 + 0.001);
+      doc.lastAutoTable.body.forEach((row) => {
+        expect(row.height).toBeLessThan(6);
+      });
+    });
+  });
+
+  it("keeps Page 1 GST item rows unstretched on a 20-item multi-page invoice", () => {
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    const text = vi.spyOn(doc, "text");
+    const finalY = drawInvoiceTable(doc, gstTableOptions(20), 107.5);
+
+    expect(doc.getNumberOfPages()).toBe(2);
+    expect(itemCounts(doc).reduce((sum, count) => sum + count, 0)).toBe(20);
+    expect(finalY + 107.5).toBeLessThanOrEqual(doc.internal.pageSize.getHeight() - 6 + 0.001);
+
+    const skuCalls = text.mock.calls.filter(([value]) =>
+      typeof value === "string"
+        ? /SKU-\d{4}/.test(value)
+        : Array.isArray(value) && value.some((line) => /SKU-\d{4}/.test(line)),
+    );
+    expect(skuCalls).toHaveLength(20);
+    const page1Count = itemCounts(doc)[0];
+    expect(page1Count).toBe(10);
+    for (let i = 1; i < page1Count; i += 1) {
+      const gap = skuCalls[i][2] - skuCalls[i - 1][2];
+      expect(gap).toBeLessThan(6);
+    }
+    doc.lastAutoTable.body.forEach((row) => {
+      expect(row.height).toBeLessThan(6);
+    });
+  });
+
   it("leaves a clear gap between the compact net amount and its label", () => {
     const doc = new jsPDF();
     const calls = [];

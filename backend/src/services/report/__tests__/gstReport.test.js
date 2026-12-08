@@ -6,6 +6,10 @@ import User from "../../../models/auth/user.model.js";
 import Challan from "../../../models/transaction/challan.model.js";
 import Bill from "../../../models/transaction/bill.model.js";
 import Return from "../../../models/transaction/return.model.js";
+import Contact from "../../../models/master/contact.model.js";
+import Item from "../../../models/master/item.model.js";
+import Brand from "../../../models/master/brand.model.js";
+import Hsn from "../../../models/master/hsn.model.js";
 
 const oid = () => new mongoose.Types.ObjectId();
 
@@ -135,5 +139,76 @@ describe("ReportService.getGstReport", () => {
     assert.equal(res.entries[3].bill_amount, 118);
     assert.equal(res.totals.bill_amount, 1798);
     assert.equal(res.totals.net, 1798);
+  });
+
+  it("batches unpopulated refs and resolves HSN from item, brand, and user HSN master fallback", async () => {
+    const userId = oid();
+    const contactId = oid();
+    const billId = oid();
+    const brandId = oid();
+    const hsnDirectId = oid();
+    const hsnBrandId = oid();
+    const hsnLegacyId = oid();
+    const itemDirectId = oid();
+    const itemBrandId = oid();
+    const itemLegacyId = oid();
+    const itemNoHsnId = oid();
+
+    mock.method(User, "findById", () => ({
+      lean: async () => ({ _id: userId, gst_firm: { state: "Gujarat" } }),
+    }));
+    mock.method(Challan, "find", () =>
+      stubQueryChain([
+        {
+          _id: oid(),
+          id: 501,
+          challan_no: "000501",
+          challan_type: "sale",
+          date: new Date("2026-12-01T00:00:00.000Z"),
+          bill_id: billId,
+          amount: 472,
+          contact_id: contactId,
+          items: [
+            { item_id: itemDirectId, quantity: 1, rate: 100, taxable_amount: 100, gst_percent: 18, gst_amount: 18 },
+            { item_id: itemBrandId, quantity: 1, rate: 100, taxable_amount: 100, gst_percent: 18, gst_amount: 18 },
+            { item_id: itemLegacyId, quantity: 1, rate: 100, taxable_amount: 100, gst_percent: 18, gst_amount: 18 },
+            { item_id: itemNoHsnId, quantity: 1, rate: 100, taxable_amount: 100, gst_percent: 18, gst_amount: 18 },
+          ],
+        },
+      ]),
+    );
+    mock.method(Return, "find", () => stubQueryChain([]));
+    mock.method(Bill, "find", () =>
+      stubQueryChain([{ _id: billId, bill_no: "K1540", amount: 472 }]),
+    );
+    mock.method(Contact, "find", () =>
+      stubQueryChain([{ _id: contactId, name: "KALPATARU AUTO", gstin: "24AAA", state: "Gujarat" }]),
+    );
+    mock.method(Item, "find", () =>
+      stubQueryChain([
+        { _id: itemDirectId, item_name: "SWITCH 8536 18", hsn_id: hsnDirectId },
+        { _id: itemBrandId, item_name: "BRANDED PART", hsn_id: null, brand_id: brandId },
+        { _id: itemLegacyId, item_name: "FILTER 8421 18", hsn_id: null, brand_id: null },
+        { _id: itemNoHsnId, item_name: "ITEM GST 18", hsn_id: null, brand_id: null },
+      ]),
+    );
+    mock.method(Brand, "find", () =>
+      stubQueryChain([{ _id: brandId, hsn_id: hsnBrandId }]),
+    );
+    mock.method(Hsn, "find", () =>
+      stubQueryChain([
+        { _id: hsnDirectId, hsn_code: "8536" },
+        { _id: hsnBrandId, hsn_code: "8708" },
+        { _id: hsnLegacyId, hsn_code: "8421" },
+      ]),
+    );
+
+    const res = await reportService.getGstReport(userId, { type: "all" });
+
+    assert.equal(res.entries.length, 4);
+    assert.deepEqual(
+      res.entries.map((entry) => entry.hsn_code),
+      ["8536", "8708", "8421", ""],
+    );
   });
 });

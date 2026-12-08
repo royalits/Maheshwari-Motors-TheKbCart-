@@ -250,11 +250,9 @@ export const drawInvoiceTable = (doc, options, finalSectionHeight) => {
     headerHeight,
     finalSectionHeight,
   });
+  let finalTableEndY = options.startY;
   pages.forEach((page, index) => {
     if (index) doc.addPage();
-    // Leave a fraction of a millimetre for AutoTable's floating-point rounding.
-    const extraHeight = Math.max(0, page.bottomY - page.startY - headerHeight - page.bodyHeight - 0.05)
-      / (page.end - page.start);
     autoTable(doc, {
       ...tableOptions,
       body: options.body.slice(page.start, page.end),
@@ -264,10 +262,42 @@ export const drawInvoiceTable = (doc, options, finalSectionHeight) => {
       didParseCell: (data) => {
         prepareCell(data);
         if (data.section === "body") {
-          data.cell.styles.minCellHeight = measured.body[page.start + data.row.index].height + extraHeight;
+          data.cell.styles.minCellHeight =
+            measured.body[page.start + data.row.index].height;
         }
       },
     });
+
+    const renderedTable = doc.lastAutoTable;
+    const tableFinalY = renderedTable?.finalY ?? page.startY;
+    const fillerBottomY = Math.max(tableFinalY, page.bottomY);
+
+    if (fillerBottomY - tableFinalY > 0.05 && renderedTable?.columns?.length) {
+      const lineColor = options.styles?.lineColor ?? [0, 0, 0];
+      const lineWidth = options.styles?.lineWidth ?? 0.25;
+      const xStart =
+        renderedTable.settings?.margin?.left ?? options.margin?.left ?? 6;
+      const totalWidth = renderedTable.columns.reduce(
+        (sum, col) => sum + Number(col.width || 0),
+        0,
+      );
+
+      if (Array.isArray(lineColor)) {
+        doc.setDrawColor(...lineColor);
+      } else {
+        doc.setDrawColor(lineColor);
+      }
+      doc.setLineWidth(lineWidth);
+      doc.rect(xStart, tableFinalY, totalWidth, fillerBottomY - tableFinalY);
+
+      let columnX = xStart;
+      for (let colIdx = 0; colIdx < renderedTable.columns.length - 1; colIdx += 1) {
+        columnX += Number(renderedTable.columns[colIdx].width || 0);
+        doc.line(columnX, tableFinalY, columnX, fillerBottomY);
+      }
+    }
+
+    finalTableEndY = fillerBottomY;
   });
-  return doc.lastAutoTable.finalY;
+  return finalTableEndY;
 };

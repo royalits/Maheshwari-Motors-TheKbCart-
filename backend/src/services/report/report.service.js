@@ -5,6 +5,7 @@ import Contact from "../../models/master/contact.model.js";
 import Transaction from "../../models/transaction/transaction.model.js";
 import User from "../../models/auth/user.model.js";
 import Item from "../../models/master/item.model.js";
+import Brand from "../../models/master/brand.model.js";
 import Hsn from "../../models/master/hsn.model.js";
 import Return from "../../models/transaction/return.model.js";
 import { Pagination } from "../../utils/index.js";
@@ -1227,6 +1228,58 @@ class ReportService {
     };
   }
 
+  _isPopulatedObject(val, key) {
+    return Boolean(
+      val &&
+        typeof val === "object" &&
+        !val._bsontype &&
+        !(val instanceof mongoose.Types.ObjectId) &&
+        key in val,
+    );
+  }
+
+  _extractGstHsnCode(item = {}, line = {}, brandById, hsnById, userHsnByUpper) {
+    const directItemHsn = this._isPopulatedObject(item.hsn_id, "hsn_code")
+      ? item.hsn_id.hsn_code
+      : item.hsn_id
+        ? hsnById.get(String(item.hsn_id))?.hsn_code || ""
+        : "";
+    if (String(directItemHsn || "").trim()) {
+      return String(directItemHsn).trim();
+    }
+
+    const brand = this._isPopulatedObject(item.brand_id, "hsn_id")
+      ? item.brand_id
+      : item.brand_id
+        ? brandById.get(String(item.brand_id))
+        : null;
+    const brandHsn = this._isPopulatedObject(brand?.hsn_id, "hsn_code")
+      ? brand.hsn_id.hsn_code
+      : brand?.hsn_id
+        ? hsnById.get(String(brand.hsn_id))?.hsn_code || ""
+        : "";
+    if (String(brandHsn || "").trim()) {
+      return String(brandHsn).trim();
+    }
+
+    const literalHsn = line.hsn_code || item.hsn_code || item.hsn_number || "";
+    if (String(literalHsn || "").trim()) {
+      return String(literalHsn).trim();
+    }
+
+    // Legacy cloned/imported items may lack hsn_id while embedding a valid master HSN code in the item name.
+    if (userHsnByUpper.size > 0 && item.item_name) {
+      const tokens = String(item.item_name).toUpperCase().match(/\b\d{4,8}\b/g) || [];
+      for (const token of tokens) {
+        if (userHsnByUpper.has(token)) {
+          return userHsnByUpper.get(token);
+        }
+      }
+    }
+
+    return "";
+  }
+
   /* ═══════════════════════════════════════════════════════════
      8. GST REPORT (Enhanced – includes Returns)
      ═══════════════════════════════════════════════════════════ */
@@ -1234,102 +1287,197 @@ class ReportService {
     const uid = new mongoose.Types.ObjectId(userId);
     const { type, from_date, to_date, ac_name, gstin, hsn_code } = query;
 
-    const user = await User.findById(uid).lean();
-    const firmState = (user?.gst_firm?.state || "").toLowerCase().trim();
-
     const dr = this._dateRange(from_date, to_date);
 
     const docs = [];
-    const normalizedType = String(type || "all").toLowerCase();
+    const normalizedType = String(type || "all").trim().toLowerCase();
     const isReturn =
       normalizedType === "return" ||
       normalizedType === "sale_return" ||
       normalizedType === "purchase_return";
 
-    const populateOpts = [
-      { path: "contact_id", select: "name gstin reg_number state" },
-      {
-        path: "items.item_id",
-        select: "item_name hsn_id",
-        populate: { path: "hsn_id", select: "hsn_code" },
-      },
-    ];
-
+    let challanFilter = null;
     if (!isReturn) {
-      const challanFilter = { user_id: uid, is_gst: 1 };
+      challanFilter = { user_id: uid, is_gst: 1 };
       this._applyFinancialYear(challanFilter, query);
       if (normalizedType === "sale" || normalizedType === "purchase")
         challanFilter.challan_type = normalizedType;
       if (dr) challanFilter.date = dr;
-
-      const challans = await Challan.find(challanFilter)
-        .populate(populateOpts[0])
-        .populate(populateOpts[1])
-        .sort({ date: 1 })
-        .lean();
-
-      const billIds = [
-        ...new Set(
-          challans
-            .map((ch) => ch.bill_id)
-            .filter(Boolean)
-            .map((id) => String(id)),
-        ),
-      ];
-      const linkedBills =
-        billIds.length > 0 ?
-          await Bill.find({ _id: { $in: billIds }, user_id: uid })
-            .select("_id bill_no amount")
-            .lean()
-        : [];
-      const billById = new Map(
-        linkedBills.map((b) => [String(b._id), b]),
-      );
-
-      for (const ch of challans) {
-        const linkedBill = ch.bill_id ? billById.get(String(ch.bill_id)) : null;
-        docs.push({
-          ...ch,
-          _src: ch.challan_type === "sale" ? "Sale" : "Purchase",
-          _doc_key:
-            linkedBill?._id ?
-              `bill:${linkedBill._id}`
-            : `challan:${ch._id}`,
-          _doc_id: String(linkedBill?._id || ch._id),
-          _bill_no: linkedBill?.bill_no || ch.challan_no || "",
-          _voucher_bill_amount: round2(
-            linkedBill?.amount ?? ch.amount ?? 0,
-          ),
-        });
-      }
     }
 
+    let returnFilter = null;
     if (isReturn || !type || normalizedType === "all") {
-      const returnFilter = { user_id: uid, is_gst: 1 };
+      returnFilter = { user_id: uid, is_gst: 1 };
       this._applyFinancialYear(returnFilter, query);
       if (normalizedType === "sale_return") returnFilter.return_type = "sale_return";
       else if (normalizedType === "purchase_return")
         returnFilter.return_type = "purchase_return";
       if (dr) returnFilter.date = dr;
+    }
 
-      const returns = await Return.find(returnFilter)
-        .populate(populateOpts[0])
-        .populate(populateOpts[1])
-        .sort({ date: 1 })
-        .lean();
+    // Batch top-level queries in parallel instead of slow sequential nested populates.
+    const [user, challans, returns] = await Promise.all([
+      User.findById(uid).lean(),
+      challanFilter
+        ? Challan.find(challanFilter)
+            .select("_id id bill_id challan_no challan_type date amount contact_id items")
+            .sort({ date: 1 })
+            .lean()
+        : Promise.resolve([]),
+      returnFilter
+        ? Return.find(returnFilter)
+            .select("_id id return_no return_type date total_amount contact_id items")
+            .sort({ date: 1 })
+            .lean()
+        : Promise.resolve([]),
+    ]);
 
-      for (const r of returns) {
-        const srcLabel =
-          r.return_type === "sale_return" ? "Sale Return" : "Purchase Return";
-        docs.push({
-          ...r,
-          _src: srcLabel,
-          _doc_key: `return:${r._id}`,
-          _doc_id: String(r._id),
-          _bill_no: r.return_no || "",
-          _voucher_bill_amount: round2(r.total_amount ?? 0),
-        });
+    const firmState = (user?.gst_firm?.state || "").toLowerCase().trim();
+
+    const billIds = [
+      ...new Set(
+        challans
+          .map((ch) => ch.bill_id)
+          .filter(Boolean)
+          .map((id) => String(id)),
+      ),
+    ];
+
+    const contactIdsSet = new Set();
+    const itemIdsSet = new Set();
+    const collectRefs = (list) => {
+      for (const doc of list) {
+        if (
+          doc.contact_id &&
+          !this._isPopulatedObject(doc.contact_id, "name") &&
+          !this._isPopulatedObject(doc.contact_id, "gstin")
+        ) {
+          contactIdsSet.add(String(doc.contact_id));
+        }
+        for (const line of doc.items || []) {
+          if (line.item_id && !this._isPopulatedObject(line.item_id, "item_name")) {
+            itemIdsSet.add(String(line.item_id));
+          }
+        }
       }
+    };
+    collectRefs(challans);
+    collectRefs(returns);
+
+    const contactIdsToFetch = [...contactIdsSet];
+    const itemIdsToFetch = [...itemIdsSet];
+
+    const [linkedBills, contacts, fetchedItems] = await Promise.all([
+      billIds.length > 0
+        ? Bill.find({ _id: { $in: billIds }, user_id: uid })
+            .select("_id bill_no amount")
+            .lean()
+        : Promise.resolve([]),
+      contactIdsToFetch.length > 0
+        ? Contact.find({ _id: { $in: contactIdsToFetch } })
+            .select("_id name gstin reg_number state")
+            .lean()
+        : Promise.resolve([]),
+      itemIdsToFetch.length > 0
+        ? Item.find({ _id: { $in: itemIdsToFetch } })
+            .select("_id item_name hsn_id hsn_code brand_id")
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const billById = new Map(linkedBills.map((b) => [String(b._id), b]));
+    const contactById = new Map(contacts.map((c) => [String(c._id), c]));
+    const itemById = new Map(fetchedItems.map((it) => [String(it._id), it]));
+
+    const brandIdsSet = new Set();
+    let needsHsnLookup = false;
+    const inspectItemForHsn = (it) => {
+      if (!it || typeof it !== "object") return;
+      if (!this._isPopulatedObject(it.hsn_id, "hsn_code")) {
+        needsHsnLookup = true;
+        if (it.brand_id && !this._isPopulatedObject(it.brand_id, "hsn_id")) {
+          brandIdsSet.add(String(it.brand_id));
+        }
+      }
+    };
+    for (const it of fetchedItems) inspectItemForHsn(it);
+    for (const list of [challans, returns]) {
+      for (const doc of list) {
+        for (const line of doc.items || []) {
+          if (this._isPopulatedObject(line.item_id, "item_name")) {
+            inspectItemForHsn(line.item_id);
+          }
+        }
+      }
+    }
+
+    const brandIdsToFetch = [...brandIdsSet];
+    const [brands, userHsns] = needsHsnLookup
+      ? await Promise.all([
+          brandIdsToFetch.length > 0
+            ? Brand.find({ _id: { $in: brandIdsToFetch } })
+                .select("_id hsn_id")
+                .lean()
+            : Promise.resolve([]),
+          Hsn.find({ user_id: uid }).select("_id hsn_code").lean(),
+        ])
+      : [[], []];
+
+    const brandById = new Map(brands.map((b) => [String(b._id), b]));
+    const hsnById = new Map(userHsns.map((h) => [String(h._id), h]));
+    const userHsnByUpper = new Map();
+    for (const h of userHsns) {
+      const code = String(h?.hsn_code || "").trim();
+      if (code) userHsnByUpper.set(code.toUpperCase(), code);
+    }
+
+    // Fetch any cross-owner/imported hsn_id references not already in this user's HSN list.
+    if (needsHsnLookup) {
+      const missingHsnIds = new Set();
+      const collectMissingHsn = (ref) => {
+        if (ref && !this._isPopulatedObject(ref, "hsn_code")) {
+          const id = String(ref);
+          if (!hsnById.has(id)) missingHsnIds.add(id);
+        }
+      };
+      for (const it of fetchedItems) collectMissingHsn(it.hsn_id);
+      for (const br of brands) collectMissingHsn(br.hsn_id);
+      if (missingHsnIds.size > 0) {
+        const extraHsns = await Hsn.find({ _id: { $in: [...missingHsnIds] } })
+          .select("_id hsn_code")
+          .lean();
+        for (const h of extraHsns) hsnById.set(String(h._id), h);
+      }
+    }
+
+    for (const ch of challans) {
+      const linkedBill = ch.bill_id ? billById.get(String(ch.bill_id)) : null;
+      docs.push({
+        ...ch,
+        _src: ch.challan_type === "sale" ? "Sale" : "Purchase",
+        _doc_key:
+          linkedBill?._id ?
+            `bill:${linkedBill._id}`
+          : `challan:${ch._id}`,
+        _doc_id: String(linkedBill?._id || ch._id),
+        _bill_no: linkedBill?.bill_no || ch.challan_no || "",
+        _voucher_bill_amount: round2(
+          linkedBill?.amount ?? ch.amount ?? 0,
+        ),
+      });
+    }
+
+    for (const r of returns) {
+      const srcLabel =
+        r.return_type === "sale_return" ? "Sale Return" : "Purchase Return";
+      docs.push({
+        ...r,
+        _src: srcLabel,
+        _doc_key: `return:${r._id}`,
+        _doc_id: String(r._id),
+        _bill_no: r.return_no || "",
+        _voucher_bill_amount: round2(r.total_amount ?? 0),
+      });
     }
 
     docs.sort((a, b) => new Date(a.date) - new Date(b.date));
@@ -1345,7 +1493,11 @@ class ReportService {
     let totalBillAmount = 0;
 
     for (const doc of docs) {
-      const contact = doc.contact_id || {};
+      const contact =
+        this._isPopulatedObject(doc.contact_id, "name") ||
+        this._isPopulatedObject(doc.contact_id, "gstin")
+          ? doc.contact_id
+          : contactById.get(String(doc.contact_id || "")) || {};
       const contactName = contact.name || "";
       const contactGstin = String(
         contact.gstin || contact.reg_number || "",
@@ -1363,10 +1515,17 @@ class ReportService {
         firmState && contactState && firmState === contactState;
 
       for (const line of doc.items || []) {
-        const item = line.item_id || {};
+        const item = this._isPopulatedObject(line.item_id, "item_name")
+          ? line.item_id
+          : itemById.get(String(line.item_id || "")) || {};
         const itemName = item.item_name || "";
-        const hsnObj = item.hsn_id || {};
-        const hsnCodeVal = hsnObj.hsn_code || "";
+        const hsnCodeVal = this._extractGstHsnCode(
+          item,
+          line,
+          brandById,
+          hsnById,
+          userHsnByUpper,
+        );
 
         if (
           hsn_code &&
