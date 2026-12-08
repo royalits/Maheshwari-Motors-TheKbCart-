@@ -1002,7 +1002,7 @@ const BillList = () => {
     const initialIsGst = Number(initialRaw?.is_gst ?? bill?.gstType ?? 1) === 1;
     const initialIsBook = isBookContact(preContact);
     const pendingPrintWindow =
-      action === "print" && !initialIsGst ? openPendingPrintWindow() : null;
+      action === "print" ? openPendingPrintWindow() : null;
     let previewAttached = false;
 
     const profileFirm = resolveFirmPrintData(selectedFirm, user);
