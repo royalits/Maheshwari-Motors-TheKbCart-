@@ -104,6 +104,7 @@ const billSchema = new mongoose.Schema(
     payment_entries: { type: [paymentEntrySchema], default: [] },
     challan_ids: [{ type: mongoose.Schema.Types.ObjectId, ref: "Challan" }],
     is_auto_bill: { type: Boolean, default: false },
+    is_imported: { type: Boolean, default: false },
     auto_bill_rule_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "AutoBill",

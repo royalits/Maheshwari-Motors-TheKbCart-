@@ -18,6 +18,7 @@ import {
 import { convertQueryParamIds } from "../../utils/queryParamConverter.js";
 import { getNextId } from "../../helpers/counter.js";
 import { emitChallanUpdate } from "../realtime/socket.service.js";
+import { validateBillContactChange } from "./billContactChange.helper.js";
 
 const PAYMENT_TYPES = [
   "bank_transaction_received_amount",
@@ -197,6 +198,7 @@ class BillService {
               ],
             }
           : {}),
+          is_imported: { $ne: true },
           bill_no: { $regex: /^\d+$/ },
         },
       },
@@ -2180,6 +2182,72 @@ class BillService {
     return this._applyAutoBillSnapshotToBill(updatedBill);
   }
 
+  async _assertBillNoUniqueForUpdate({
+    bill,
+    billNo,
+    userId,
+    isGst,
+    contactId,
+    contactType,
+    financialYearId = null,
+    date = null,
+    checkIndexConflict = true,
+  }) {
+    const exists = await this._billNoExists(billNo, userId, isGst, {
+      contactId,
+      contactType,
+      financialYearId,
+      date,
+      excludeBillId: bill._id,
+    });
+    if (exists) {
+      throw ApiError.conflict(
+        `Bill number '${billNo}' already exists for this ${contactType === "supplier" ? "supplier and date" : "party"}. Please use a different bill number.`,
+      );
+    }
+
+    if (checkIndexConflict) {
+      const indexConflict = await Bill.exists({
+        bill_no: billNo,
+        user_id: userId,
+        is_gst: Number(isGst) === 1 ? 1 : 0,
+        contact_id: contactId,
+        financial_year_id: bill.financial_year_id || null,
+        _id: { $ne: bill._id },
+      });
+      if (indexConflict) {
+        throw ApiError.conflict(
+          `Bill number '${billNo}' already exists for this contact in the current financial year. Please use a different bill number.`,
+        );
+      }
+    }
+  }
+
+  async _updateBillAndPopulate(billId, updateFields) {
+    return Bill.findByIdAndUpdate(billId, updateFields, {
+      returnDocument: "after",
+    })
+      .populate({
+        path: "contact_id",
+        select:
+          "name phone type balance transport_charge transport_id gstin reg_number area area_id city state address",
+        populate: { path: "area_id", select: "city state pincode" },
+      })
+      .populate("transport_id", "name phone gstin")
+      .populate({
+        path: "challan_ids",
+        populate: {
+          path: "items.item_id",
+          select: "item_name alias description hsn_id",
+        },
+      })
+      .populate({
+        path: "auto_bill_items.item_id",
+        select:
+          "item_name alias description hsn_id barcode item_id sale_rate gst_percent",
+      });
+  }
+
   async updateBill(billId, userId, isGst, payload) {
     const bill = await Bill.findOne({
       _id: billId,
@@ -2190,13 +2258,130 @@ class BillService {
       : {}),
     });
     if (!bill) throw ApiError.notFound("Bill not found");
-    if (Number(bill.paid_amount || 0) > 0) {
-      throw ApiError.badRequest(
-        "Cannot edit bill after payment has been recorded",
-      );
+
+    const isPaidLocked = Number(bill.paid_amount || 0) > 0;
+    if (isPaidLocked) {
+      const requestedContactId =
+        payload.contact_id ??
+        payload.contactId ??
+        payload.party_id ??
+        payload.partyId;
+      if (
+        requestedContactId &&
+        String(requestedContactId?._id || requestedContactId) !==
+          String(bill.contact_id)
+      ) {
+        throw ApiError.badRequest(
+          "Cannot change contact after payment has been recorded",
+        );
+      }
+
+      const incomingType = payload.contact_type ?? payload.contactType;
+      if (
+        incomingType &&
+        String(incomingType).trim().toLowerCase() !==
+          String(bill.contact_type || "").toLowerCase()
+      ) {
+        throw ApiError.badRequest(
+          "Cannot change contact type after payment has been recorded",
+        );
+      }
+
+      if (
+        payload.amount !== undefined &&
+        Math.abs(Number(payload.amount) - Number(bill.amount || 0)) > 0.01
+      ) {
+        throw ApiError.badRequest(
+          "Cannot edit bill amount after payment has been recorded (only Invoice Number can be changed)",
+        );
+      }
+
+      if (
+        payload.transport_charge !== undefined &&
+        Math.abs(
+          Number(payload.transport_charge) - Number(bill.transport_charge || 0),
+        ) > 0.01
+      ) {
+        throw ApiError.badRequest(
+          "Cannot edit transport charge after payment has been recorded (only Invoice Number can be changed)",
+        );
+      }
+
+      if (payload.date !== undefined) {
+        const parsedDate = new Date(payload.date);
+        if (isNaN(parsedDate.getTime())) {
+          throw ApiError.badRequest("Invalid date");
+        }
+        const existingDateKey = bill.date
+          ? new Date(bill.date).toISOString().slice(0, 10)
+          : "";
+        if (parsedDate.toISOString().slice(0, 10) !== existingDateKey) {
+          throw ApiError.badRequest(
+            "Cannot edit bill date after payment has been recorded (only Invoice Number can be changed)",
+          );
+        }
+      }
+
+      if (payload.deduct_from_stock !== undefined) {
+        const nextSkip =
+          this._normalizeDeductFromStock(payload.deduct_from_stock, 1) === 0;
+        if (nextSkip !== Boolean(bill.skip_stock_calculation)) {
+          throw ApiError.badRequest(
+            "Cannot change stock deduction after payment has been recorded",
+          );
+        }
+      }
+
+      if (payload.bill_no === undefined) {
+        throw ApiError.badRequest(
+          "Cannot edit bill after payment has been recorded (only Invoice Number can be updated)",
+        );
+      }
+
+      const nextBillNo = String(payload.bill_no || "").trim();
+      if (!nextBillNo) throw ApiError.badRequest("bill_no is required");
+
+      await this._assertBillNoUniqueForUpdate({
+        bill,
+        billNo: nextBillNo,
+        userId,
+        isGst,
+        contactId: bill.contact_id,
+        contactType: bill.contact_type,
+        financialYearId:
+          bill.financial_year_id || payload.financial_year_id || null,
+        date: bill.date || null,
+        checkIndexConflict: true,
+      });
+
+      const updatedPaidBill = await this._updateBillAndPopulate(billId, {
+        bill_no: nextBillNo,
+      });
+      return this._applyAutoBillSnapshotToBill(updatedPaidBill);
     }
 
     const fields = {};
+    const oldContactId = bill.contact_id;
+    const incomingContactCandidate =
+      payload.contact_id ??
+      payload.contactId ??
+      payload.party_id ??
+      payload.partyId;
+    const contactChange = await validateBillContactChange({
+      bill,
+      existingContactId: oldContactId,
+      incomingContactCandidate,
+      incomingContactType: payload.contact_type ?? payload.contactType,
+      userId,
+    });
+
+    if (contactChange.changed && contactChange.newContact?._id) {
+      fields.contact_id = contactChange.newContact._id;
+      fields.contact_type = contactChange.isPurchase ? "supplier" : "party";
+      if (payload.customer_name === undefined) {
+        fields.customer_name = contactChange.newContact.name || "";
+      }
+    }
 
     if (payload.transport_id !== undefined) {
       if (payload.transport_id) {
@@ -2231,27 +2416,48 @@ class BillService {
       if (isNaN(d.getTime())) throw ApiError.badRequest("Invalid date");
       fields.date = d;
     }
+    if (payload.due_date !== undefined) {
+      if (payload.due_date === null || payload.due_date === "") {
+        fields.due_date = null;
+      } else {
+        const dd = new Date(payload.due_date);
+        if (isNaN(dd.getTime())) throw ApiError.badRequest("Invalid due_date");
+        fields.due_date = dd;
+      }
+    } else if (contactChange.changed) {
+      const baseDate = fields.date || bill.date || new Date();
+      const dueDays = Number(contactChange.newContact?.due_days || 0);
+      fields.due_date = new Date(
+        baseDate.getTime() + dueDays * 24 * 60 * 60 * 1000,
+      );
+    }
+
+    let nextBillNo = bill.bill_no;
     if (payload.bill_no !== undefined) {
       const billNo = String(payload.bill_no || "").trim();
       if (!billNo) throw ApiError.badRequest("bill_no is required");
-
-      const duplicateDate =
-        fields.date ||
-        bill.date ||
-        null;
-      const exists = await this._billNoExists(billNo, userId, isGst, {
-        contactId: bill.contact_id,
-        contactType: bill.contact_type,
-        financialYearId: bill.financial_year_id || payload.financial_year_id || null,
-        date: duplicateDate,
-        excludeBillId: bill._id,
-      });
-      if (exists) {
-        throw ApiError.conflict(
-          `Bill number '${billNo}' already exists for this ${bill.contact_type === "supplier" ? "supplier and date" : "party"}. Please use a different bill number.`,
-        );
-      }
+      nextBillNo = billNo;
       fields.bill_no = billNo;
+    }
+
+    if (
+      payload.bill_no !== undefined ||
+      contactChange.changed ||
+      fields.date !== undefined
+    ) {
+      await this._assertBillNoUniqueForUpdate({
+        bill,
+        billNo: nextBillNo,
+        userId,
+        isGst,
+        contactId: fields.contact_id || bill.contact_id,
+        contactType: fields.contact_type || bill.contact_type,
+        financialYearId:
+          bill.financial_year_id || payload.financial_year_id || null,
+        date: fields.date || bill.date || null,
+        checkIndexConflict:
+          contactChange.changed || payload.bill_no !== undefined,
+      });
     }
     if (payload.amount !== undefined) {
       const amount = Number(payload.amount);
@@ -2305,28 +2511,29 @@ class BillService {
     if (Object.keys(fields).length === 0)
       throw ApiError.badRequest("No valid fields to update");
 
-    const updated = await Bill.findByIdAndUpdate(billId, fields, {
-      returnDocument: "after",
-    })
-      .populate({
-        path: "contact_id",
-        select:
-          "name phone type balance transport_charge transport_id gstin reg_number area area_id city state address",
-        populate: { path: "area_id", select: "city state pincode" },
-      })
-      .populate("transport_id", "name phone gstin")
-      .populate({
-        path: "challan_ids",
-        populate: {
-          path: "items.item_id",
-          select: "item_name alias description hsn_id",
-        },
-      })
-      .populate({
-        path: "auto_bill_items.item_id",
-        select:
-          "item_name alias description hsn_id barcode item_id sale_rate gst_percent",
-      });
+    const updated = await this._updateBillAndPopulate(billId, fields);
+
+    if (contactChange.changed && contactChange.newContact?._id) {
+      if (Array.isArray(bill.challan_ids) && bill.challan_ids.length > 0) {
+        await Challan.updateMany(
+          {
+            _id: { $in: bill.challan_ids },
+            user_id: userId,
+            stock_context: "bill",
+          },
+          { $set: { contact_id: contactChange.newContact._id } },
+        );
+      }
+
+      await Promise.all([
+        this._recalculateContactBalance(oldContactId, userId, isGst),
+        this._recalculateContactBalance(
+          contactChange.newContact._id,
+          userId,
+          isGst,
+        ),
+      ]);
+    }
 
     return this._applyAutoBillSnapshotToBill(updated);
   }

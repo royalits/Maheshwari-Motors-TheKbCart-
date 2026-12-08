@@ -555,6 +555,10 @@ const importUniversalWorkbook = async (workbook, userId, isGst = 1) => {
         continue;
       }
 
+      if (schema.collectionName === "bills") {
+        doc.is_imported = true;
+      }
+
       const filter = buildUniversalUpsertFilter(schema, doc, userObjectId);
       if (filter) {
         if (schema.collectionName === "bills") {

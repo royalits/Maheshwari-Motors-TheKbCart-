@@ -777,21 +777,29 @@ const BillList = () => {
 
   const saveEdit = async () => {
     if (!editDialog?.bill?.id || isSavingEdit) return;
-    if (!editForm.date) {
+    const trimmedBillNo = String(editForm.billNumber || "").trim();
+    if (!trimmedBillNo) {
+      showToast("Bill number is required", "error");
+      return;
+    }
+    const isPaidLocked = Number(editDialog.bill?.raw?.paid_amount || 0) > 0;
+    if (!isPaidLocked && !editForm.date) {
       showToast("Bill date is required", "error");
       return;
     }
     setIsSavingEdit(true);
     try {
       const chargeValue = Number(editForm.transportCharge);
-      const payload = {
-        date: convertDateToISO(editForm.date),
-        bill_no: editForm.billNumber,
-        transport_id: editForm.transportId || null,
-        transport_charge: Number.isFinite(chargeValue) ? chargeValue : 0,
-        customer_name: editForm.customerName,
-        vehicle_number: editForm.vehicleNumber,
-      };
+      const payload = isPaidLocked
+        ? { bill_no: trimmedBillNo }
+        : {
+            date: convertDateToISO(editForm.date),
+            bill_no: trimmedBillNo,
+            transport_id: editForm.transportId || null,
+            transport_charge: Number.isFinite(chargeValue) ? chargeValue : 0,
+            customer_name: editForm.customerName,
+            vehicle_number: editForm.vehicleNumber,
+          };
       const response = await api.put(`/bills/${editDialog.bill.id}`, payload);
       const updatedBill = getResponseData(response);
       if (updatedBill) {
@@ -2852,12 +2860,19 @@ const BillList = () => {
       filters.dateTo === defaultDateTo;
 
     if (filters.contactType !== "all") {
-      const rawContactType =
-        bill?.raw?.contact_id?.type ||
+      const rawContactType = String(
         bill?.raw?.contact_type ||
-        bill?.raw?.contactType ||
-        "";
-      if (rawContactType !== filters.contactType) return false;
+          bill?.raw?.contactType ||
+          bill?.raw?.contact_id?.type ||
+          "",
+      ).toLowerCase();
+      const effectiveContactType =
+        rawContactType === "party" || rawContactType === "supplier" ?
+          rawContactType
+        : isPurchaseBill(bill) ?
+          "supplier"
+        : "party";
+      if (effectiveContactType !== filters.contactType) return false;
     }
     if (!isDefaultFinancialYearRange) {
       if (filters.dateFrom && new Date(bill.date) < new Date(filters.dateFrom))
@@ -3351,6 +3366,12 @@ const BillList = () => {
         size="lg"
       >
         <div className="space-y-4">
+          {Number(editDialog.bill?.raw?.paid_amount || 0) > 0 && (
+            <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+              Payment already recorded on this bill. Only Bill Number can be
+              updated.
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -3359,6 +3380,7 @@ const BillList = () => {
               <input
                 type="text"
                 placeholder="dd/mm/yy"
+                disabled={Number(editDialog.bill?.raw?.paid_amount || 0) > 0}
                 value={editForm.date}
                 onChange={(e) => {
                   const value = e.target.value;
@@ -3383,7 +3405,7 @@ const BillList = () => {
                     setEditForm((prev) => ({ ...prev, date: formatted }));
                   }
                 }}
-                className="w-full px-3 py-2 border rounded-md text-sm"
+                className="w-full px-3 py-2 border rounded-md text-sm disabled:bg-gray-100 disabled:cursor-not-allowed"
               />
             </div>
             <div>
@@ -3424,7 +3446,10 @@ const BillList = () => {
                       : prev.transportCharge,
                   }));
                 }}
-                disabled={isLoadingTransports}
+                disabled={
+                  isLoadingTransports ||
+                  Number(editDialog.bill?.raw?.paid_amount || 0) > 0
+                }
               >
                 <option value="">No Transport</option>
                 {transports.map((transport) => {
@@ -3451,6 +3476,7 @@ const BillList = () => {
                 type="number"
                 min="0"
                 step="0.01"
+                disabled={Number(editDialog.bill?.raw?.paid_amount || 0) > 0}
                 value={editForm.transportCharge}
                 onChange={(value) =>
                   setEditForm((prev) => ({
@@ -3465,6 +3491,7 @@ const BillList = () => {
                 Customer Name
               </label>
               <Input
+                disabled={Number(editDialog.bill?.raw?.paid_amount || 0) > 0}
                 value={editForm.customerName}
                 onChange={(value) =>
                   setEditForm((prev) => ({
@@ -3479,6 +3506,7 @@ const BillList = () => {
                 Vehicle Number
               </label>
               <Input
+                disabled={Number(editDialog.bill?.raw?.paid_amount || 0) > 0}
                 value={editForm.vehicleNumber}
                 onChange={(value) =>
                   setEditForm((prev) => ({

@@ -16,6 +16,10 @@ import {
 import { getNextId } from "../../helpers/counter.js";
 import stockService from "../inventory/stock.service.js";
 import { emitChallanUpdate } from "../realtime/socket.service.js";
+import {
+  extractContactIdValue,
+  validateBillContactChange,
+} from "./billContactChange.helper.js";
 
 class ChallanService {
   _round(value) {
@@ -738,33 +742,7 @@ class ChallanService {
     if (!challan) throw ApiError.notFound("Bill/Challan not found");
 
     const challan_type = challan.challan_type;
-
-    if (incomingContactCandidate !== undefined) {
-      const incomingContactId =
-        (
-          incomingContactCandidate &&
-          typeof incomingContactCandidate === "object"
-        ) ?
-          incomingContactCandidate._id ||
-          incomingContactCandidate.id ||
-          incomingContactCandidate.contact_id ||
-          incomingContactCandidate.contactId ||
-          incomingContactCandidate.party_id ||
-          incomingContactCandidate.partyId
-        : incomingContactCandidate;
-
-      if (incomingContactId) {
-        const normalizedIncomingContactId = String(incomingContactId);
-
-        if (!mongoose.Types.ObjectId.isValid(normalizedIncomingContactId)) {
-          throw ApiError.badRequest("Invalid contact_id");
-        }
-
-        if (String(challan.contact_id) !== normalizedIncomingContactId) {
-          throw ApiError.badRequest("Contact is not editable");
-        }
-      }
-    }
+    let linkedBill = null;
 
     if (challan.converted_to_bill) {
       if (!billId) {
@@ -773,10 +751,12 @@ class ChallanService {
         );
       }
 
-      const linkedBill = await Bill.findOne({
+      linkedBill = await Bill.findOne({
         _id: challan.bill_id,
         user_id: userId,
-      }).select("_id paid_amount");
+      }).select(
+        "_id contact_id contact_type bill_no date financial_year_id is_gst amount paid_amount return_amount settlement_discount payment_status payment_entries challan_ids is_auto_bill",
+      );
 
       if (!linkedBill) throw ApiError.notFound("Bill not found");
 
@@ -792,6 +772,42 @@ class ChallanService {
     }
 
     const fields = {};
+
+    if (incomingContactCandidate !== undefined) {
+      if (incomingContactCandidate === null) {
+        throw ApiError.badRequest("Invalid contact_id");
+      }
+      const normalizedIncomingContactId = extractContactIdValue(
+        incomingContactCandidate,
+      );
+
+      if (normalizedIncomingContactId) {
+        if (!mongoose.Types.ObjectId.isValid(normalizedIncomingContactId)) {
+          throw ApiError.badRequest("Invalid contact_id");
+        }
+
+        if (String(challan.contact_id) !== normalizedIncomingContactId) {
+          if (!challan.converted_to_bill || !billId || !linkedBill) {
+            throw ApiError.badRequest("Contact is not editable");
+          }
+
+          const contactChange = await validateBillContactChange({
+            bill: linkedBill,
+            existingContactId: challan.contact_id,
+            incomingContactCandidate: normalizedIncomingContactId,
+            incomingContactType:
+              updateData?.contact_type ?? updateData?.contactType,
+            challan,
+            userId,
+          });
+          if (contactChange.changed && contactChange.newContact?._id) {
+            fields.contact_id = contactChange.newContact._id;
+          }
+        }
+      }
+    }
+
+    const effectiveContactId = fields.contact_id || challan.contact_id;
 
     // Whitelist allowed fields to prevent mass assignment
     const ALLOWED_FIELDS = [
@@ -822,9 +838,9 @@ class ChallanService {
       updateData.label_name !== undefined
     ) {
       const party = await Contact.findOne({
-        _id: challan.contact_id,
+        _id: effectiveContactId,
         user_id: userId,
-        type: "party",
+        type: { $in: ["party", "book"] },
       })
         .select("label_ids")
         .lean();

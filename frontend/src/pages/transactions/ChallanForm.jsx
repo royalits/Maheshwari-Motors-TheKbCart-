@@ -286,8 +286,16 @@ const ChallanForm = () => {
   const openChallanDatePicker = () => {
     const picker = challanDatePickerRef.current;
     if (!picker) return;
-    if (typeof picker.showPicker === "function") picker.showPicker();
-    else picker.click();
+    if (typeof picker.showPicker === "function") {
+      try {
+        picker.showPicker();
+        return;
+      } catch {
+        // Fall back for Safari/macOS browsers where showPicker rejects.
+      }
+    }
+    picker.focus();
+    picker.click();
   };
 
   const getNativeDateValue = (value) => {
@@ -2565,7 +2573,7 @@ const ChallanForm = () => {
               <button
                 type="button"
                 onClick={openChallanDatePicker}
-                className="absolute inset-y-0 right-2 flex items-center text-gray-500 hover:text-gray-800"
+                className="absolute inset-y-0 right-2 flex items-center text-gray-500 hover:text-gray-800 pointer-events-none"
                 aria-label="Pick challan date"
               >
                 <FaCalendarAlt />
@@ -2573,6 +2581,7 @@ const ChallanForm = () => {
               <input
                 ref={challanDatePickerRef}
                 type="date"
+                aria-label="Pick challan date"
                 value={getNativeDateValue(challan.date)}
                 onChange={(e) =>
                   setChallan((prev) => ({
@@ -2580,7 +2589,7 @@ const ChallanForm = () => {
                     date: e.target.value,
                   }))
                 }
-                className="sr-only"
+                className="absolute right-0 top-0 w-9 h-full opacity-0 cursor-pointer z-10"
                 tabIndex={-1}
               />
             </div>

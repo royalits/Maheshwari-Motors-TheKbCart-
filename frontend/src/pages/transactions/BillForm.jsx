@@ -542,17 +542,32 @@ const BillForm = () => {
   const processedBillCloneRef = useRef("");
   const processedBillScanRef = useRef("");
   const lastSuggestedBillNoRef = useRef("");
+  const userEditedBillNoRef = useRef(false);
    const effectiveGstType = isFirmGST ? 1 : 0;
   const openBillDatePicker = () => {
     const picker = billDatePickerRef.current;
     if (!picker) return;
-    if (typeof picker.showPicker === "function") picker.showPicker();
-    else picker.click();
+    if (typeof picker.showPicker === "function") {
+      try {
+        picker.showPicker();
+        return;
+      } catch {
+        // Fall back for Safari/macOS browsers where showPicker rejects.
+      }
+    }
+    picker.focus();
+    picker.click();
   };
   const [isResolvingScannerInput, setIsResolvingScannerInput] = useState(false);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [duplicateBillMessage, setDuplicateBillMessage] = useState("");
+  const [editLockInfo, setEditLockInfo] = useState({
+    contactLocked: false,
+    contactLockReason: "",
+    isPaidLocked: false,
+    hasLinkedChallan: true,
+  });
 
   const [bill, setBill] = useState({
     contactType: "party",
@@ -918,7 +933,8 @@ const BillForm = () => {
         setBill((prev) => {
           const currentBillNo = String(prev.billNumber || "").trim();
           const shouldAutoFill =
-            !currentBillNo || currentBillNo === lastSuggestedBillNoRef.current;
+            !userEditedBillNoRef.current &&
+            (!currentBillNo || currentBillNo === lastSuggestedBillNoRef.current);
 
           if (!shouldAutoFill) return prev;
           return { ...prev, billNumber: nextNumber };
@@ -1080,7 +1096,9 @@ const BillForm = () => {
             api.get("/transports", { params: { page: 1, limit: 200 } }),
             api.get("/banks", { params: { page: 1, limit: 200 } }),
             api.get("/labels", { params: { page: 1, limit: 200 } }),
-            isEditMode ? api.get(`/bills/${id}`) : Promise.resolve(null),
+            isEditMode
+              ? api.get(`/bills/${id}`, { skipCache: true })
+              : Promise.resolve(null),
           ]);
 
         const partiesData = getResponseList(pRes).map((party) => {
@@ -1228,7 +1246,42 @@ const BillForm = () => {
           const firstChallan = challanIds[0] || {};
           const contactRef = billData?.contact_id || {};
           const contactId = getEntityId(contactRef) || "";
-          const contactType = billData?.contact_type || "party";
+          const rawBillContactType = String(
+            billData?.contact_type || "party",
+          ).toLowerCase();
+          const contactType =
+            rawBillContactType === "book"
+              ? String(firstChallan?.challan_type || "").toLowerCase() ===
+                "purchase"
+                ? "supplier"
+                : "party"
+              : rawBillContactType || "party";
+
+          const isPaidLocked = Number(billData?.paid_amount || 0) > 0;
+          const hasLinkedChallan = challanIds.length > 0;
+          const hasSettlementLock =
+            isPaidLocked ||
+            Number(billData?.settlement_discount || 0) > 0 ||
+            Number(billData?.return_amount || 0) > 0 ||
+            (Array.isArray(billData?.payment_entries) &&
+              billData.payment_entries.length > 0) ||
+            Boolean(
+              billData?.payment_status && billData.payment_status !== "due",
+            );
+          const isConvertedOrMultiChallan =
+            Boolean(billData?.is_auto_bill) ||
+            challanIds.length !== 1 ||
+            challanIds.some((c) => c?.stock_context !== "bill");
+          setEditLockInfo({
+            contactLocked: hasSettlementLock || isConvertedOrMultiChallan,
+            contactLockReason: hasSettlementLock
+              ? "Contact locked: payment, discount, or return already recorded."
+              : isConvertedOrMultiChallan
+                ? "Contact locked for challan-converted or auto-generated bills."
+                : "",
+            isPaidLocked,
+            hasLinkedChallan,
+          });
 
           // Fetch stock for all challan items
           const uniqueItemIds = [
@@ -4541,14 +4594,24 @@ const BillForm = () => {
       showToast("Please enter name", "error");
       return;
     }
-    if (bill.items.length === 0) {
+    const trimmedInvoiceNumber = String(bill.billNumber || "").trim();
+    if (isEditMode && !trimmedInvoiceNumber) {
+      showToast("Invoice number is required", "error");
+      return;
+    }
+    const allowNoItemsInEdit =
+      isEditMode &&
+      (editLockInfo.isPaidLocked || !editLockInfo.hasLinkedChallan);
+    if (bill.items.length === 0 && !allowNoItemsInEdit) {
       showToast("Please add at least one item", "error");
       return;
     }
-    const numberValidationError = validateBillNumbers();
-    if (numberValidationError) {
-      showToast(numberValidationError, "error");
-      return;
+    if (!editLockInfo.isPaidLocked) {
+      const numberValidationError = validateBillNumbers();
+      if (numberValidationError) {
+        showToast(numberValidationError, "error");
+        return;
+      }
     }
 
     try {
@@ -4585,9 +4648,11 @@ const BillForm = () => {
         contact_id: contactId,
         is_gst: effectiveGstType,
         label_id:
-          bill.labelId && /^[a-f\d]{24}$/i.test(bill.labelId) ?
-            bill.labelId
-          : undefined,
+          bill.labelId && /^[a-f\d]{24}$/i.test(bill.labelId)
+            ? bill.labelId
+            : isEditMode
+              ? null
+              : undefined,
         print_option: Number(bill.printOption ?? 2) || 2,
         gross_total: grossTotal,
         sub_total: subTotal,
@@ -4667,32 +4732,111 @@ const BillForm = () => {
       };
 
       if (isEditMode) {
-        // Fetch existing bill to get challan IDs
-        const existingBillRes = await api.get(`/bills/${id}`);
+        // Fetch existing bill to get challan IDs and live lock status
+        const existingBillRes = await api.get(`/bills/${id}`, {
+          skipCache: true,
+        });
         const existingBill = getResponseData(existingBillRes) || {};
         const paidAmount = Number(existingBill?.paid_amount || 0);
         if (paidAmount > 0) {
-          throw new Error(
-            "Bill cannot be edited after payment has been recorded",
-          );
+          await api.put(`/bills/${id}`, {
+            bill_no: trimmedInvoiceNumber,
+          });
+          showToast("Invoice number updated successfully", "success");
+          navigate("/transactions/bill-list");
+          return;
         }
         const existingChallans =
           Array.isArray(existingBill?.challan_ids) ?
             existingBill.challan_ids
           : [];
         const existingChallanId = getLinkedChallanId(existingChallans[0]);
-        if (!existingChallanId) {
-          throw new Error("Linked challan not found for this bill");
+
+        const previousContactId = getEntityId(existingBill?.contact_id);
+        const isContactChanged = Boolean(
+          previousContactId &&
+            contactId &&
+            String(previousContactId) !== String(contactId),
+        );
+
+        if (isContactChanged) {
+          const hasSettlement =
+            Number(existingBill?.settlement_discount || 0) > 0 ||
+            Number(existingBill?.return_amount || 0) > 0 ||
+            (Array.isArray(existingBill?.payment_entries) &&
+              existingBill.payment_entries.length > 0) ||
+            Boolean(
+              existingBill?.payment_status &&
+                existingBill.payment_status !== "due",
+            );
+          if (hasSettlement) {
+            throw new Error(
+              "Cannot change contact after payment, settlement, discount, or return has been recorded",
+            );
+          }
+          if (
+            existingBill?.is_auto_bill ||
+            existingChallans.length > 1 ||
+            existingChallans.some((c) => c?.stock_context !== "bill")
+          ) {
+            throw new Error(
+              "Contact cannot be changed for challan-converted or auto-generated bills",
+            );
+          }
+
+          const billNoToCheck = requestedBillNo || existingBill?.bill_no || "";
+          if (billNoToCheck) {
+            const uniqueCheckRes = await api.post("/bills/check-bill-no", {
+              bill_no: billNoToCheck,
+              contact_id: contactId,
+              contact_type: resolvedContactType,
+              date: convertDateToISO(bill.date) || undefined,
+              exclude_bill_id: id,
+            });
+            if (getResponseData(uniqueCheckRes)?.is_unique === false) {
+              throw new Error(
+                resolvedContactType === "supplier"
+                  ? "Duplicate bill: same supplier, date and bill number already exist."
+                  : "Duplicate bill number already exists for a party.",
+              );
+            }
+          }
         }
-        await api.put(`/challans/${existingChallanId}`, {
-          ...challanPayload,
-          bill_id: id,
-        });
-        await api.put(`/bills/${id}`, {
-          ...billPayload,
-          amount: netAmount,
-          challan_ids: existingBill?.challan_ids,
-        });
+
+        if (existingChallanId) {
+          await api.put(`/challans/${existingChallanId}`, {
+            ...challanPayload,
+            bill_id: id,
+          });
+          try {
+            await api.put(`/bills/${id}`, {
+              ...billPayload,
+              bill_no: trimmedInvoiceNumber,
+              amount: netAmount,
+              challan_ids: existingBill?.challan_ids,
+            });
+          } catch (billUpdateError) {
+            if (isContactChanged && previousContactId) {
+              await api
+                .put(`/challans/${existingChallanId}`, {
+                  contact_id: previousContactId,
+                  bill_id: id,
+                })
+                .catch(() => {});
+            }
+            throw billUpdateError;
+          }
+        } else {
+          const safeAmount =
+            bill.items.length > 0
+              ? netAmount
+              : Number(existingBill?.amount ?? 0);
+          await api.put(`/bills/${id}`, {
+            ...billPayload,
+            bill_no: trimmedInvoiceNumber,
+            amount: safeAmount,
+          });
+        }
         showToast("Bill updated successfully", "success");
       } else {
         const challanRes = await api.post("/challans", challanPayload);
@@ -4715,7 +4859,8 @@ const BillForm = () => {
       const errorMsg =
         error.response?.data?.message ||
         error.response?.data?.error ||
-        "Failed to create bill";
+        error.message ||
+        (isEditMode ? "Failed to update bill" : "Failed to create bill");
       showToast(errorMsg, "error");
     } finally {
       setIsSaving(false);
@@ -4757,6 +4902,7 @@ const BillForm = () => {
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
+            disabled={isEditMode && editLockInfo.isPaidLocked}
             onClick={() => setIsScanModalOpen(true)}
             className="flex items-center gap-2"
           >
@@ -4773,6 +4919,13 @@ const BillForm = () => {
       </div>
 
       <div className="space-y-4">
+        {isEditMode && editLockInfo.isPaidLocked && (
+          <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-900">
+            Payment is already recorded on this bill. Only{" "}
+            <span className="font-semibold">Invoice Number</span> can be
+            updated; party, date, items, and amounts are locked.
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-6 gap-4 p-4 bg-blue-50 rounded-lg">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -4781,7 +4934,9 @@ const BillForm = () => {
             <select
               ref={firstFieldRef}
               value={bill.contactType}
+              disabled={isEditMode}
               onChange={(e) => {
+                userEditedBillNoRef.current = false;
                 const newType = e.target.value;
                 setBill((prev) => {
                   const isNewTypeSupplier = newType === "supplier";
@@ -4863,6 +5018,7 @@ const BillForm = () => {
                 </label>
                 <SearchableSelect
                   value={bill.party}
+                  disabled={isEditMode && editLockInfo.contactLocked}
                   onChange={(selectedId) => {
                     const contacts =
                       bill.contactType === "supplier" ?
@@ -4913,6 +5069,11 @@ const BillForm = () => {
                   }))}
                   buttonClassName="text-sm"
                 />
+                {isEditMode && editLockInfo.contactLockReason && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    {editLockInfo.contactLockReason}
+                  </p>
+                )}
               </>
             }
           </div>
@@ -4933,7 +5094,7 @@ const BillForm = () => {
                   labelId: newLabelId,
                 }));
               }}
-              disabled={!bill.party}
+              disabled={!bill.party || (isEditMode && editLockInfo.isPaidLocked)}
               placeholder={
                 !bill.party ? "Select Contact First" : "Select Label"
               }
@@ -4953,10 +5114,11 @@ const BillForm = () => {
               type="text"
               value={bill.billNumber}
               placeholder={suggestedBillNumber || "BL-000001"}
-              onChange={(e) =>
-                setBill((prev) => ({ ...prev, billNumber: e.target.value }))
-              }
-              className="w-full px-3 py-2 border rounded-md text-sm"
+              onChange={(e) => {
+                userEditedBillNoRef.current = true;
+                setBill((prev) => ({ ...prev, billNumber: e.target.value }));
+              }}
+              className="w-full px-3 py-2 border rounded-md text-sm bg-white"
             />
             {duplicateBillMessage && (
               <p className="mt-1 text-xs text-red-600">
@@ -4973,18 +5135,20 @@ const BillForm = () => {
                 type="text"
                 placeholder="dd/mm/yyyy"
                 value={bill.date}
+                disabled={isEditMode && editLockInfo.isPaidLocked}
                 onChange={(e) => {
                   setBill((prev) => ({
                     ...prev,
                     date: normalizeDisplayDateInput(e.target.value),
                   }));
                 }}
-                className="w-full px-3 py-2 pr-10 border rounded-md text-sm"
+                className="w-full px-3 py-2 pr-10 border rounded-md text-sm disabled:bg-gray-100 disabled:cursor-not-allowed"
               />
               <button
                 type="button"
+                disabled={isEditMode && editLockInfo.isPaidLocked}
                 onClick={openBillDatePicker}
-                className="absolute inset-y-0 right-2 flex items-center text-gray-500 hover:text-gray-800"
+                className="absolute inset-y-0 right-2 flex items-center text-gray-500 hover:text-gray-800 pointer-events-none"
                 aria-label="Pick invoice date"
               >
                 <FaCalendarAlt />
@@ -4992,6 +5156,8 @@ const BillForm = () => {
               <input
                 ref={billDatePickerRef}
                 type="date"
+                aria-label="Pick invoice date"
+                disabled={isEditMode && editLockInfo.isPaidLocked}
                 value={convertDateToISO(bill.date)}
                 onChange={(e) =>
                   setBill((prev) => ({
@@ -4999,7 +5165,7 @@ const BillForm = () => {
                     date: convertDateFromISO(e.target.value),
                   }))
                 }
-                className="sr-only"
+                className="absolute right-0 top-0 w-9 h-full opacity-0 cursor-pointer z-10 disabled:pointer-events-none"
                 tabIndex={-1}
               />
             </div>
@@ -5040,7 +5206,13 @@ const BillForm = () => {
             return null; // Removed the duplicate From Bank field
           })()}
 
-        <div className="grid grid-cols-1 md:grid-cols-7 gap-4 p-4">
+        <div
+          className={`grid grid-cols-1 md:grid-cols-7 gap-4 p-4 ${
+            isEditMode && editLockInfo.isPaidLocked
+              ? "pointer-events-none opacity-65 select-none"
+              : ""
+          }`}
+        >
           {showAllFields && (
             <>
               <div>
@@ -5212,7 +5384,14 @@ const BillForm = () => {
         </div>
 
         {/* Consignee / Shipped To Section */}
-        {isFirmGST && <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+        {isFirmGST && (
+          <div
+            className={`bg-white border border-gray-200 rounded-lg p-4 shadow-sm ${
+              isEditMode && editLockInfo.isPaidLocked
+                ? "pointer-events-none opacity-65 select-none"
+                : ""
+            }`}
+          >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2.5">
             <label className="flex items-center gap-2 cursor-pointer select-none">
               <input
@@ -5444,9 +5623,17 @@ const BillForm = () => {
               Default: Same as Billed To party details will be printed on Tax Invoice.
             </p>
           )}
-        </div>}
+        </div>
+        )}
 
-        <div className="border rounded-lg  flex flex-col">
+        <div
+          className={`border rounded-lg flex flex-col ${
+            isEditMode &&
+            (editLockInfo.isPaidLocked || !editLockInfo.hasLinkedChallan)
+              ? "pointer-events-none opacity-65 select-none"
+              : ""
+          }`}
+        >
           <div className="bg-gray-100 px-4 py-2">
             <h3 className="font-medium text-gray-900">
               Rate Information - Add / Less
@@ -6354,7 +6541,14 @@ const BillForm = () => {
           <Button
             onClick={handleSave}
             disabled={
-              !getResolvedContactId() || bill.items.length === 0 || isSaving
+              !getResolvedContactId() ||
+              isSaving ||
+              (bill.items.length === 0 &&
+                !(
+                  isEditMode &&
+                  (editLockInfo.isPaidLocked || !editLockInfo.hasLinkedChallan)
+                )) ||
+              Boolean(duplicateBillMessage)
             }
             className="flex items-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
