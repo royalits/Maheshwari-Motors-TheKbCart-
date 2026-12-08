@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select } from "../../components/ui";
 import api from "../../services/axiosInstance";
 import useStore from "../../store";
@@ -6,13 +6,7 @@ import {
   getResponseData,
   toNumber,
 } from "../../services/apiUtils";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import { FaPrint, FaSyncAlt } from "react-icons/fa";
-import {
-  addBrandedReportFooters,
-  drawBrandedReportHeader,
-} from "../../utils/reportPdf";
 import {
   buildGstReportPdfDoc,
   computeGstTotals,
@@ -143,94 +137,6 @@ const GSTReportDetails = () => {
     }, 250);
   };
 
-  const handleIndividualDownload = (row) => {
-    const doc = new jsPDF({
-      orientation: "portrait",
-      unit: "mm",
-      format: "a4",
-    });
-
-    let yPos = drawBrandedReportHeader(doc, {
-      title: "GST Report Details",
-      subtitle: `Individual Transaction Report | Voucher: ${row.vno || "-"} | Date: ${formatDate(row.date)}`,
-    });
-    yPos += 3;
-
-    // Transaction Details
-    doc.setFontSize(11);
-    doc.setFont("helvetica", "bold");
-    const details = [
-      ["Date:", formatDate(row.date)],
-      ["Voucher No:", String(row.vno || "-")],
-      ["Account Name:", String(row.acName || "-")],
-      ["GSTIN:", String(row.gstin || "-")],
-      ["Item Name:", String(row.itemName || "-")],
-      ["HSN Code:", String(row.hsnCode || "-")],
-    ];
-
-    details.forEach(([label, value]) => {
-      doc.text(label, 20, yPos);
-      doc.setFont("helvetica", "normal");
-      doc.text(value, 60, yPos);
-      doc.setFont("helvetica", "bold");
-      yPos += 6.5;
-    });
-
-    yPos += 10;
-
-    // Amount Details Table
-    const tableData = [
-      ["Quantity (Pcs)", row.pcs.toString()],
-      ["Rate", `₹${toNumber(row.rate, 0).toLocaleString()}`],
-      ["Discount %", `${row.dis}%`],
-      ["Special Discount %", `${row.spDis}%`],
-      ["Discount 3", toNumber(row.dis3, 0).toLocaleString()],
-      ["Taxable Amount", `₹${toNumber(row.taxableAmount, 0).toLocaleString()}`],
-      ["GST %", `${row.gstPercent}%`],
-      ["GST Amount", `₹${toNumber(row.gstAmount, 0).toLocaleString()}`],
-      ["SGST Amount", `₹${toNumber(row.sgstAmount, 0).toLocaleString()}`],
-      ["CGST Amount", `₹${toNumber(row.cgstAmount, 0).toLocaleString()}`],
-      ["IGST Amount", `₹${toNumber(row.igstAmount, 0).toLocaleString()}`],
-      ["Item Net", `₹${toNumber(row.net, 0).toLocaleString()}`],
-      ["Net Amount (Bill)", `₹${toNumber(row.voucherBillAmount ?? row.billAmount, 0).toLocaleString()}`],
-    ];
-
-    autoTable(doc, {
-      startY: yPos,
-      head: [["Description", "Amount"]],
-      body: tableData,
-      styles: {
-        fontSize: 10,
-        cellPadding: 3.2,
-        lineColor: [156, 163, 175],
-        lineWidth: 0.2,
-      },
-      headStyles: {
-        fillColor: [240, 240, 240],
-        textColor: [0, 0, 0],
-        fontStyle: "bold",
-      },
-      columnStyles: {
-        1: { halign: "right" },
-      },
-      didParseCell: (data) => {
-        if (
-          data.section === "body" &&
-          data.row.index === tableData.length - 1
-        ) {
-          data.cell.styles.fontStyle = "bold";
-          data.cell.styles.fillColor = [240, 240, 240];
-        }
-      },
-    });
-
-    addBrandedReportFooters(doc);
-
-    // Save PDF
-    const fileName = `GST_Report_${row.vno || "Unknown"}_${new Date().toISOString().split("T")[0]}.pdf`;
-    doc.save(fileName);
-  };
-
   const handleRefresh = () => {
     setFilters({
       type: "sale",
@@ -243,7 +149,7 @@ const GSTReportDetails = () => {
     setRows([]);
   };
 
-  const handleView = async (signal) => {
+  const handleView = useCallback(async (signal) => {
     setLoading(true);
     try {
       const fromIso = toISODate(filters.dateFrom) || filters.dateFrom || undefined;
@@ -331,7 +237,15 @@ const GSTReportDetails = () => {
         setLoading(false);
       }
     }
-  };
+  }, [
+    filters.type,
+    filters.dateFrom,
+    filters.dateTo,
+    filters.acName,
+    filters.gstin,
+    filters.hsnCode,
+    showToast,
+  ]);
 
   const formatDate = formatGstReportDate;
 
@@ -352,14 +266,7 @@ const GSTReportDetails = () => {
         activeRequestControllerRef.current = null;
       }
     };
-  }, [
-    filters.type,
-    filters.dateFrom,
-    filters.dateTo,
-    filters.acName,
-    filters.gstin,
-    filters.hsnCode,
-  ]);
+  }, [handleView]);
 
   const filteredRows = useMemo(() => {
     const fromIso = toISODate(filters.dateFrom);
