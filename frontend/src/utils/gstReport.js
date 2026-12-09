@@ -77,6 +77,7 @@ const formatIn = (value) => toNumber(value, 0).toLocaleString("en-IN");
 const toPdfEntryRow = (row) => [
   formatGstReportDate(row.date),
   row.vno || "-",
+  row.billNo || "-",
   row.acName || "-",
   row.gstin || "-",
   row.itemName || "-",
@@ -119,8 +120,8 @@ const fitSingleLineText = (doc, data, colWidth) => {
 };
 
 export const GST_PDF_COLUMN_WIDTHS = [
-  14, 9.5, 26.5, 25, 24.5, 14, 8.5, 13, 8.5, 10, 10, 10, 9, 15.5, 9, 13, 12,
-  12, 12, 15.5, 17.5,
+  12, 9.5, 17, 22, 22, 19.5, 14, 8.5, 13, 8.5, 10, 10, 10, 9, 15.5, 9,
+  13, 12, 12, 12, 15.5, 15,
 ];
 
 export const GST_PDF_MARGIN_X = 4;
@@ -157,7 +158,7 @@ export const buildGstReportPdfDoc = ({
       bodyRows.push([
         {
           content: `${sec.title.toUpperCase()} (${sec.rows.length} items)`,
-          colSpan: 21,
+          colSpan: 22,
           styles: {
             fillColor: [226, 232, 240],
             textColor: [15, 23, 42],
@@ -175,7 +176,7 @@ export const buildGstReportPdfDoc = ({
       bodyRows.push([
         {
           content: `SUBTOTAL (${sec.title.toUpperCase()})`,
-          colSpan: 6,
+          colSpan: 7,
           styles: {
             fillColor: [241, 245, 249],
             textColor: [15, 23, 42],
@@ -210,6 +211,7 @@ export const buildGstReportPdfDoc = ({
     [
       "",
       "",
+      "",
       "TOTAL",
       "",
       "",
@@ -237,12 +239,12 @@ export const buildGstReportPdfDoc = ({
       idx,
       {
         cellWidth: width,
-        halign: idx === 0 ? "center" : idx <= 5 ? "left" : "right",
+        halign: idx === 0 ? "center" : idx <= 6 ? "left" : "right",
       },
     ]),
   );
 
-  const singleLineCols = new Set([0, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  const singleLineCols = new Set([0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
 
   autoTable(doc, {
     startY,
@@ -250,6 +252,7 @@ export const buildGstReportPdfDoc = ({
       [
         "Date",
         "Vno",
+        "Invoice /\nBill No",
         "Ac Name",
         "GSTIN",
         "Item",
@@ -308,17 +311,17 @@ export const buildGstReportPdfDoc = ({
         data.cell.styles.fillColor = [241, 245, 249];
         data.cell.styles.textColor = [15, 23, 42];
         data.cell.styles.fontStyle = "bold";
-        if (data.column.index >= 6) {
+        if (data.column.index >= 7) {
           data.cell.styles.halign = "right";
           fitSingleLineText(doc, data, GST_PDF_COLUMN_WIDTHS[data.column.index]);
         }
         return;
       }
 
-      if (data.column.index >= 6) {
+      if (data.column.index >= 7) {
         data.cell.styles.halign = "right";
       }
-      if ((data.section === "body" || data.section === "foot") && data.column.index === 2) {
+      if ((data.section === "body" || data.section === "foot") && data.column.index === 3) {
         data.cell.styles.fontStyle = "bold";
       }
       if (

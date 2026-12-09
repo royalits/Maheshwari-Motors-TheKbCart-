@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   buildGstReportPdfDoc,
   computeGstTotals,
@@ -20,6 +20,7 @@ const sampleMeta = {
 const makeRow = (overrides = {}) => ({
   date: "2026-12-01T00:00:00.000Z",
   vno: "46",
+  billNo: "INV-000857/26-27",
   docId: "bill-1",
   docKey: "bill:1",
   type: "Sale",
@@ -94,14 +95,15 @@ describe("gstReport helpers and PDF export", () => {
     expect(doc.lastAutoTable.body).toHaveLength(6);
     const purchaseRow = doc.lastAutoTable.body[1];
     expect(purchaseRow.cells[0].text.join("")).toBe("01/12/26");
-    expect(purchaseRow.cells[5].text.join("")).toBe("8421");
-    expect(purchaseRow.cells[2].styles.fontSize).toBeGreaterThanOrEqual(7.4);
+    expect(purchaseRow.cells[2].text.join("")).toBe("INV-000857/26-27");
+    expect(purchaseRow.cells[6].text.join("")).toBe("8421");
+    expect(purchaseRow.cells[3].styles.fontSize).toBeGreaterThanOrEqual(7.4);
 
-    // Verify subtotal taxable cell (index 13) aligns cleanly with grand total footer cell (index 13)
+    // Verify subtotal taxable cell aligns with the grand total footer cell.
     const purchaseSubtotal = doc.lastAutoTable.body[2];
     const footRow = doc.lastAutoTable.foot[0];
-    expect(purchaseSubtotal.cells[13].text.join("")).toBe("1,000");
-    expect(purchaseSubtotal.cells[13].x).toBeCloseTo(footRow.cells[13].x, 2);
-    expect(purchaseSubtotal.cells[20].x).toBeCloseTo(footRow.cells[20].x, 2);
+    expect(purchaseSubtotal.cells[14].text.join("")).toBe("1,000");
+    expect(purchaseSubtotal.cells[14].x).toBeCloseTo(footRow.cells[14].x, 2);
+    expect(purchaseSubtotal.cells[21].x).toBeCloseTo(footRow.cells[21].x, 2);
   });
 });

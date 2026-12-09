@@ -1,4 +1,5 @@
 import { getResponseData } from "../services/apiUtils";
+import { removeSignaturePaper } from "./signatureImage";
 
 const signatureDataUrlCache = new Map();
 const signaturePendingRequests = new Map();
@@ -54,7 +55,9 @@ export const drawFittedInvoiceNumber = (doc, value, x, y, maxWidth) => {
 export const loadImageDataUrl = async (apiClient, src, firmType) => {
   const imageSrc = String(src || "").trim();
   if (!imageSrc) return "";
-  if (imageSrc.startsWith("data:image")) return imageSrc;
+  if (imageSrc.startsWith("data:image")) {
+    return removeSignaturePaper(imageSrc);
+  }
 
   const cacheKey = `${firmType || "default"}:${imageSrc}`;
   if (signatureDataUrlCache.has(cacheKey)) {
@@ -80,7 +83,9 @@ export const loadImageDataUrl = async (apiClient, src, firmType) => {
         params,
         responseType: "blob",
       });
-      const dataUrl = await readBlobAsDataUrl(response.data);
+      const dataUrl = await removeSignaturePaper(
+        await readBlobAsDataUrl(response.data),
+      );
       if (dataUrl) {
         signatureDataUrlCache.set(cacheKey, dataUrl);
         return dataUrl;
@@ -95,7 +100,9 @@ export const loadImageDataUrl = async (apiClient, src, firmType) => {
         const response = await apiClient.get(`/media/signatures/${sigMatch[1]}`, {
           responseType: "blob",
         });
-        const dataUrl = await readBlobAsDataUrl(response.data);
+        const dataUrl = await removeSignaturePaper(
+          await readBlobAsDataUrl(response.data),
+        );
         if (dataUrl) {
           signatureDataUrlCache.set(cacheKey, dataUrl);
           return dataUrl;
@@ -124,7 +131,9 @@ export const loadImageDataUrl = async (apiClient, src, firmType) => {
     });
 
     if (fallbackUrl) {
-      signatureDataUrlCache.set(cacheKey, fallbackUrl);
+      const preparedUrl = await removeSignaturePaper(fallbackUrl);
+      signatureDataUrlCache.set(cacheKey, preparedUrl);
+      return preparedUrl;
     }
     return fallbackUrl;
   })();

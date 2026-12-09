@@ -113,6 +113,12 @@ describe("invoicePrint helpers", () => {
 
   it("loads and caches the media proxy signature when the private endpoint fails", async () => {
     const originalFileReader = globalThis.FileReader;
+    const originalImage = globalThis.Image;
+    globalThis.Image = class {
+      set src(_) {
+        this.onerror?.();
+      }
+    };
     globalThis.FileReader = class {
       readAsDataURL() {
         this.result = "data:image/jpeg;base64,PROXY";
@@ -140,6 +146,7 @@ describe("invoicePrint helpers", () => {
       ]);
     } finally {
       globalThis.FileReader = originalFileReader;
+      globalThis.Image = originalImage;
     }
   });
 

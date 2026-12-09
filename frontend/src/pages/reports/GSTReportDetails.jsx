@@ -28,6 +28,15 @@ const GST_REPORT_TYPES = [
   { label: "Return (All)", value: "return" },
 ];
 
+const escapePrintText = (value) =>
+  String(value ?? "-").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+
 const GSTReportDetails = () => {
   const { showToast } = useStore();
   const activeRequestControllerRef = useRef(null);
@@ -63,7 +72,7 @@ const GSTReportDetails = () => {
     const printContent = `
       <html>
         <head>
-          <title>GST Report - ${row.vno}</title>
+          <title>GST Report - ${escapePrintText(row.vno)}</title>
           <style>
             body { font-family: Arial, sans-serif; margin: 12mm; font-size: 13px; color: #111827; }
             .header { text-align: center; margin-bottom: 16px; border: 2px solid #111827; padding: 12px 14px; }
@@ -88,11 +97,12 @@ const GSTReportDetails = () => {
           
           <div class="details">
             <div class="row"><span class="label">Date:</span><span class="value">${formatDate(row.date)}</span></div>
-            <div class="row"><span class="label">Voucher No:</span><span class="value">${row.vno || "-"}</span></div>
-            <div class="row"><span class="label">Account Name:</span><span class="value">${row.acName || "-"}</span></div>
-            <div class="row"><span class="label">GSTIN:</span><span class="value">${row.gstin || "-"}</span></div>
-            <div class="row"><span class="label">Item Name:</span><span class="value">${row.itemName || "-"}</span></div>
-            <div class="row"><span class="label">HSN Code:</span><span class="value">${row.hsnCode || "-"}</span></div>
+            <div class="row"><span class="label">Voucher No:</span><span class="value">${escapePrintText(row.vno || "-")}</span></div>
+            <div class="row"><span class="label">Invoice / Bill No:</span><span class="value">${escapePrintText(row.billNo || "-")}</span></div>
+            <div class="row"><span class="label">Account Name:</span><span class="value">${escapePrintText(row.acName || "-")}</span></div>
+            <div class="row"><span class="label">GSTIN:</span><span class="value">${escapePrintText(row.gstin || "-")}</span></div>
+            <div class="row"><span class="label">Item Name:</span><span class="value">${escapePrintText(row.itemName || "-")}</span></div>
+            <div class="row"><span class="label">HSN Code:</span><span class="value">${escapePrintText(row.hsnCode || "-")}</span></div>
           </div>
 
           <table>
@@ -332,6 +342,7 @@ const GSTReportDetails = () => {
     <tr key={key} className="border-b last:border-b-0">
       <td className="px-1.5 py-1.5 gst-col-date">{formatDate(row.date)}</td>
       <td className="px-1.5 py-1.5 gst-col-text">{row.vno}</td>
+      <td className="px-1.5 py-1.5 gst-col-text gst-col-medium">{row.billNo || "-"}</td>
       <td className="px-1.5 py-1.5 gst-col-text gst-col-medium font-semibold">
         {row.acName}
       </td>
@@ -562,6 +573,7 @@ const GSTReportDetails = () => {
               <tr>
                 <th className="px-1.5 py-2 text-left">Date</th>
                 <th className="px-1.5 py-2 text-left">Vno</th>
+                <th className="px-1.5 py-2 text-left">Invoice / Bill No</th>
                 <th className="px-1.5 py-2 text-left">AcName</th>
                 <th className="px-1.5 py-2 text-left">GSTIN</th>
                 <th className="px-1.5 py-2 text-left">ItemName</th>
@@ -591,7 +603,7 @@ const GSTReportDetails = () => {
                 <tr>
                   <td
                     className="px-3 py-6 text-center text-gray-500"
-                    colSpan={22}
+                    colSpan={23}
                   >
                     Loading GST report...
                   </td>
@@ -600,7 +612,7 @@ const GSTReportDetails = () => {
                 groupedSections.map((sec) => (
                   <React.Fragment key={sec.key}>
                     <tr className="bg-slate-100 border-t border-b border-slate-200">
-                      <td colSpan={22} className="px-3 py-2 font-bold text-slate-700 text-[13px]">
+                      <td colSpan={23} className="px-3 py-2 font-bold text-slate-700 text-[13px]">
                         {sec.title.toUpperCase()} ({sec.rows.length} items)
                       </td>
                     </tr>
@@ -608,7 +620,7 @@ const GSTReportDetails = () => {
                       renderEntryRow(row, `${sec.key}-${row.docKey || row.vno}-${idx}`),
                     )}
                     <tr className="bg-slate-50 border-b font-bold text-slate-800 border-slate-200">
-                      <td colSpan={6} className="px-3 py-2 text-center text-[13px]">
+                      <td colSpan={7} className="px-3 py-2 text-center text-[13px]">
                         SUBTOTAL ({sec.title.toUpperCase()})
                       </td>
                       <td className="px-1.5 py-2 text-right text-[13px]"></td>
@@ -653,7 +665,7 @@ const GSTReportDetails = () => {
                 <tr>
                   <td
                     className="px-3 py-6 text-center text-gray-500"
-                    colSpan={22}
+                    colSpan={23}
                   >
                     No GST report entries found
                   </td>
