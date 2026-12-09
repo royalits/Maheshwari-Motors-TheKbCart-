@@ -117,7 +117,6 @@ const GSTReportDetails = () => {
               <tr><td>Rate</td><td class="amount">₹${toNumber(row.rate, 0).toLocaleString()}</td></tr>
               <tr><td>Discount %</td><td class="amount">${row.dis}%</td></tr>
               <tr><td>Special Discount %</td><td class="amount">${row.spDis}%</td></tr>
-              <tr><td>Discount 3</td><td class="amount">${toNumber(row.dis3, 0).toLocaleString()}</td></tr>
               <tr><td>Taxable Amount</td><td class="amount">₹${toNumber(row.taxableAmount, 0).toLocaleString()}</td></tr>
               <tr><td>GST %</td><td class="amount">${row.gstPercent}%</td></tr>
               <tr><td>GST Amount</td><td class="amount">₹${toNumber(row.gstAmount, 0).toLocaleString()}</td></tr>
@@ -367,12 +366,6 @@ const GSTReportDetails = () => {
         {toNumber(row.itemDiscount, 0).toLocaleString()}
       </td>
       <td className="px-1.5 py-1.5 gst-col-num">
-        {toNumber(row.itemDis2, 0).toLocaleString()}
-      </td>
-      <td className="px-1.5 py-1.5 gst-col-num">
-        {toNumber(row.dis3, 0).toLocaleString()}
-      </td>
-      <td className="px-1.5 py-1.5 gst-col-num">
         {toNumber(row.taxableAmount, 0).toLocaleString()}
       </td>
       <td className="px-1.5 py-1.5 gst-col-num">
@@ -583,8 +576,6 @@ const GSTReportDetails = () => {
                 <th className="px-1.5 py-2 text-right">Dis%</th>
                 <th className="px-1.5 py-2 text-right">SpDis%</th>
                 <th className="px-1.5 py-2 text-right">Item Disc</th>
-                <th className="px-1.5 py-2 text-right">Item Dis2</th>
-                <th className="px-1.5 py-2 text-right">Dis3</th>
                 <th className="px-1.5 py-2 text-right">Taxable Amount</th>
                 <th className="px-1.5 py-2 text-right">Gst%</th>
                 <th className="px-1.5 py-2 text-right">Gst Amount</th>
@@ -603,7 +594,7 @@ const GSTReportDetails = () => {
                 <tr>
                   <td
                     className="px-3 py-6 text-center text-gray-500"
-                    colSpan={23}
+                    colSpan={21}
                   >
                     Loading GST report...
                   </td>
@@ -612,7 +603,7 @@ const GSTReportDetails = () => {
                 groupedSections.map((sec) => (
                   <React.Fragment key={sec.key}>
                     <tr className="bg-slate-100 border-t border-b border-slate-200">
-                      <td colSpan={23} className="px-3 py-2 font-bold text-slate-700 text-[13px]">
+                      <td colSpan={21} className="px-3 py-2 font-bold text-slate-700 text-[13px]">
                         {sec.title.toUpperCase()} ({sec.rows.length} items)
                       </td>
                     </tr>
@@ -623,8 +614,6 @@ const GSTReportDetails = () => {
                       <td colSpan={7} className="px-3 py-2 text-center text-[13px]">
                         SUBTOTAL ({sec.title.toUpperCase()})
                       </td>
-                      <td className="px-1.5 py-2 text-right text-[13px]"></td>
-                      <td className="px-1.5 py-2 text-right text-[13px]"></td>
                       <td className="px-1.5 py-2 text-right text-[13px]"></td>
                       <td className="px-1.5 py-2 text-right text-[13px]"></td>
                       <td className="px-1.5 py-2 text-right text-[13px]"></td>
@@ -665,7 +654,7 @@ const GSTReportDetails = () => {
                 <tr>
                   <td
                     className="px-3 py-6 text-center text-gray-500"
-                    colSpan={23}
+                    colSpan={21}
                   >
                     No GST report entries found
                   </td>

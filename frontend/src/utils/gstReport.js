@@ -87,8 +87,6 @@ const toPdfEntryRow = (row) => [
   formatIn(row.dis),
   formatIn(row.spDis),
   formatIn(row.itemDiscount),
-  formatIn(row.itemDis2),
-  formatIn(row.dis3),
   formatIn(row.taxableAmount),
   formatIn(row.gstPercent),
   formatIn(row.gstAmount),
@@ -120,11 +118,23 @@ const fitSingleLineText = (doc, data, colWidth) => {
 };
 
 export const GST_PDF_COLUMN_WIDTHS = [
-  12, 9.5, 17, 22, 22, 19.5, 14, 8.5, 13, 8.5, 10, 10, 10, 9, 15.5, 9,
-  13, 12, 12, 12, 15.5, 15,
+  12, 9.5, 22, 26, 25, 24.5, 14, 8.5, 13, 8.5, 10, 10, 15.5, 9, 13, 12,
+  12, 12, 15.5, 17,
 ];
 
 export const GST_PDF_MARGIN_X = 4;
+
+const toPdfSummaryCells = (totals) => {
+  const cells = Array(GST_PDF_COLUMN_WIDTHS.length).fill("");
+  cells[12] = formatIn(totals.taxable);
+  cells[14] = formatIn(totals.gst);
+  cells[15] = formatIn(totals.sgst);
+  cells[16] = formatIn(totals.cgst);
+  cells[17] = formatIn(totals.igst);
+  cells[18] = formatIn(totals.net);
+  cells[19] = formatIn(totals.billAmount);
+  return cells;
+};
 
 export const buildGstReportPdfDoc = ({
   displayRows = [],
@@ -158,7 +168,7 @@ export const buildGstReportPdfDoc = ({
       bodyRows.push([
         {
           content: `${sec.title.toUpperCase()} (${sec.rows.length} items)`,
-          colSpan: 22,
+          colSpan: 20,
           styles: {
             fillColor: [226, 232, 240],
             textColor: [15, 23, 42],
@@ -184,21 +194,7 @@ export const buildGstReportPdfDoc = ({
             halign: "center",
           },
         },
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        formatIn(sec.totals.taxable),
-        "",
-        formatIn(sec.totals.gst),
-        formatIn(sec.totals.sgst),
-        formatIn(sec.totals.cgst),
-        formatIn(sec.totals.igst),
-        formatIn(sec.totals.net),
-        formatIn(sec.totals.billAmount),
+        ...toPdfSummaryCells(sec.totals).slice(7),
       ]);
     });
   } else {
@@ -207,32 +203,9 @@ export const buildGstReportPdfDoc = ({
     });
   }
 
-  const footRow = [
-    [
-      "",
-      "",
-      "",
-      "TOTAL",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      formatIn(totals.taxable),
-      "",
-      formatIn(totals.gst),
-      formatIn(totals.sgst),
-      formatIn(totals.cgst),
-      formatIn(totals.igst),
-      formatIn(totals.net),
-      formatIn(totals.billAmount),
-    ],
-  ];
+  const footCells = toPdfSummaryCells(totals);
+  footCells[3] = "TOTAL";
+  const footRow = [footCells];
 
   const columnStyles = Object.fromEntries(
     GST_PDF_COLUMN_WIDTHS.map((width, idx) => [
@@ -244,7 +217,7 @@ export const buildGstReportPdfDoc = ({
     ]),
   );
 
-  const singleLineCols = new Set([0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+  const singleLineCols = new Set([0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
 
   autoTable(doc, {
     startY,
@@ -262,8 +235,6 @@ export const buildGstReportPdfDoc = ({
         "Dis%",
         "SpDis%",
         "Item\nDisc",
-        "Item\nDis2",
-        "Dis3",
         "Taxable",
         "GST%",
         "GST\nAmt",

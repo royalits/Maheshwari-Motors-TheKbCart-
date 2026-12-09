@@ -99,11 +99,15 @@ describe("gstReport helpers and PDF export", () => {
     expect(purchaseRow.cells[6].text.join("")).toBe("8421");
     expect(purchaseRow.cells[3].styles.fontSize).toBeGreaterThanOrEqual(7.4);
 
+    expect(Object.values(doc.lastAutoTable.head[0].cells)).toHaveLength(20);
+    expect(Object.values(purchaseRow.cells)).toHaveLength(20);
+    expect(Object.values(doc.lastAutoTable.head[0].cells).flatMap((cell) => cell.text).join(" ")).not.toMatch(/Item Dis2|Dis3/);
+
     // Verify subtotal taxable cell aligns with the grand total footer cell.
     const purchaseSubtotal = doc.lastAutoTable.body[2];
     const footRow = doc.lastAutoTable.foot[0];
-    expect(purchaseSubtotal.cells[14].text.join("")).toBe("1,000");
-    expect(purchaseSubtotal.cells[14].x).toBeCloseTo(footRow.cells[14].x, 2);
-    expect(purchaseSubtotal.cells[21].x).toBeCloseTo(footRow.cells[21].x, 2);
+    expect(purchaseSubtotal.cells[12].text.join("")).toBe("1,000");
+    expect(purchaseSubtotal.cells[12].x).toBeCloseTo(footRow.cells[12].x, 2);
+    expect(purchaseSubtotal.cells[19].x).toBeCloseTo(footRow.cells[19].x, 2);
   });
 });
