@@ -35,6 +35,22 @@ export const hasCompletePrintableBill = (billRaw = {}) => {
   );
 };
 
+// Keep the complete invoice number inside its printed detail box.
+export const drawFittedInvoiceNumber = (doc, value, x, y, maxWidth) => {
+  const text = String(value ?? "");
+  const originalFontSize = doc.getFontSize();
+  const textWidth = doc.getTextWidth(text);
+
+  try {
+    if (textWidth > maxWidth && maxWidth > 0) {
+      doc.setFontSize(originalFontSize * (maxWidth - 0.5) / textWidth);
+    }
+    doc.text(text, x, y);
+  } finally {
+    doc.setFontSize(originalFontSize);
+  }
+};
+
 export const loadImageDataUrl = async (apiClient, src, firmType) => {
   const imageSrc = String(src || "").trim();
   if (!imageSrc) return "";

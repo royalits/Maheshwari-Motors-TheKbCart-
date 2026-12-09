@@ -26,6 +26,7 @@ import {
   drawInvoiceCellText,
 } from "../../utils/invoicePagination";
 import {
+  drawFittedInvoiceNumber,
   loadImageDataUrl,
   openPendingPrintWindow,
   preloadSignatureDataUrl,
@@ -3102,6 +3103,10 @@ const BillForm = () => {
           : Promise.resolve(null),
         ]);
 
+      if (resolvedFirm.signature && !signatureImage) {
+        showToast("Signature could not load; this PDF will not contain it.", "warning");
+      }
+
       if (fetchedParty) {
         party = { ...party, ...fetchedParty };
       }
@@ -3147,6 +3152,8 @@ const BillForm = () => {
     else if (bill.contactType === "party") invoiceTitle = "SALE TAX INVOICE";
     // 'me' will default to TAX INVOICE but you can adjust if needed
     const billNo = String(bill.billNumber || "").trim();
+    const safeBillNo = (billNo || "draft").replace(/[^\w-]+/g, "_");
+    const outputFileName = `${firmName.replace(/[^\w-]+/g, "_")}_Invoice_${safeBillNo}.pdf`;
     const financialYear = getFinancialYearLabel(bill.date || new Date());
     const invoiceDate =
       formatDateDDMMYYYY(bill.date) || formatDateDDMMYYYY(new Date());
@@ -3413,7 +3420,13 @@ const BillForm = () => {
     const baseLineY = cursorY + 5.2;
     const rowGap = 5.4;
 
-    doc.text(`Invoice No : ${billNo} (${financialYear})`, leftX, baseLineY);
+    drawFittedInvoiceNumber(
+      doc,
+      `Invoice No : ${billNo} (${financialYear})`,
+      leftX,
+      baseLineY,
+      splitX - leftX - 2,
+    );
     doc.text(`Invoice Date : ${invoiceDate}`, leftX, baseLineY + rowGap);
     doc.text(
       "Tax is Payable On Reverse Charge (Y/N) : --",
@@ -3915,10 +3928,12 @@ const BillForm = () => {
 
       compactDoc.setFont("times", "bold");
       compactDoc.setFontSize(9.5);
-      compactDoc.text(
+      drawFittedInvoiceNumber(
+        compactDoc,
         `Invoice No.: ${billNo}`,
         detailsSplitX + 2,
         compactY + 6,
+        compactX + compactContentWidth - detailsSplitX - 4,
       );
       compactDoc.text(
         `Date          : ${invoiceDate}`,
@@ -4095,9 +4110,10 @@ const BillForm = () => {
         previewWindow: pendingPrintWindow,
         autoPrint: false,
         onPopupBlocked: () => {
+          compactDoc.save(outputFileName);
           showToast(
-            "Popup blocked. Please allow popups for print preview.",
-            "error",
+            "Popup blocked. PDF downloaded; open it to print.",
+            "warning",
           );
         },
       });
@@ -4533,9 +4549,10 @@ const BillForm = () => {
       previewWindow: pendingPrintWindow,
       autoPrint: false,
       onPopupBlocked: () => {
+        doc.save(outputFileName);
         showToast(
-          "Popup blocked. Please allow popups for print preview.",
-          "error",
+          "Popup blocked. PDF downloaded; open it to print.",
+          "warning",
         );
       },
     });

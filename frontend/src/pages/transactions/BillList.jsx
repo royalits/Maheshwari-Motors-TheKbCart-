@@ -40,6 +40,7 @@ import {
   drawInvoiceCellText,
 } from "../../utils/invoicePagination";
 import {
+  drawFittedInvoiceNumber,
   hasCompletePrintableBill,
   isBookContact,
   loadImageDataUrl,
@@ -1045,6 +1046,10 @@ const BillList = () => {
           : Promise.resolve(0),
         ]);
 
+      if (resolvedFirm.signature && !signatureImage) {
+        showToast("Signature could not load; this PDF will not contain it.", "warning");
+      }
+
       if (billRes?.__error) {
         console.error("Failed to fetch bill details for PDF:", billRes.__error);
         showToast("Failed to load bill details for PDF", "error");
@@ -1762,10 +1767,12 @@ const BillList = () => {
       compactDoc.setFont("times", "bold");
       compactDoc.setFontSize(9.5);
       compactDoc.setTextColor(0, 0, 0);
-      compactDoc.text(
+      drawFittedInvoiceNumber(
+        compactDoc,
         `Invoice No.: ${billNo}`,
         detailsSplitX + 2,
         compactY + 6,
+        compactX + compactContentWidth - detailsSplitX - 4,
       );
       compactDoc.text(
         `Date          : ${invoiceDate}`,
@@ -1960,9 +1967,10 @@ const BillList = () => {
         const opened = showPdfPrintPreview(compactDoc, {
           previewWindow: pendingPrintWindow,
           onPopupBlocked: () => {
+            compactDoc.save(outputFileName);
             showToast(
-              "Popup blocked. Please allow popups for print preview.",
-              "error",
+              "Popup blocked. PDF downloaded; open it to print.",
+              "warning",
             );
           },
         });
@@ -2090,7 +2098,13 @@ const BillList = () => {
     const baseLineY = cursorY + 5.2;
     const rowGap = 5.4;
 
-    doc.text(`Invoice No : ${billNo} (${financialYear})`, leftX, baseLineY);
+    drawFittedInvoiceNumber(
+      doc,
+      `Invoice No : ${billNo} (${financialYear})`,
+      leftX,
+      baseLineY,
+      splitX - leftX - 2,
+    );
     doc.text(`Invoice Date : ${invoiceDate}`, leftX, baseLineY + rowGap);
     doc.text(
       "Tax is Payable On Reverse Charge (Y/N) : --",
@@ -2744,9 +2758,10 @@ const BillList = () => {
       const opened = showPdfPrintPreview(doc, {
         previewWindow: pendingPrintWindow,
         onPopupBlocked: () => {
+          doc.save(outputFileName);
           showToast(
-            "Popup blocked. Please allow popups for print preview.",
-            "error",
+            "Popup blocked. PDF downloaded; open it to print.",
+            "warning",
           );
         },
       });

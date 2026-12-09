@@ -1,12 +1,38 @@
 import { describe, expect, it, vi } from "vitest";
+import { jsPDF } from "jspdf";
 import {
+  drawFittedInvoiceNumber,
   hasCompletePrintableBill,
   isBookContact,
   loadImageDataUrl,
+  openPendingPrintWindow,
   resolveLdBalanceAmount,
+  showPdfPrintPreview,
 } from "../invoicePrint";
 
 describe("invoicePrint helpers", () => {
+  it("prints the full invoice number with leading zeros inside both PDF detail widths", () => {
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    doc.setFont("times", "bold");
+    doc.setFontSize(9.5);
+    const printText = vi.spyOn(doc, "text").mockImplementation(() => doc);
+
+    for (const [value, width] of [
+      ["Invoice No.: O000857/2026-27-IMPORT", 41],
+      ["Invoice No : O000857/2026-27-IMPORT (26-27)", 104],
+    ]) {
+      let drawnWidth = 0;
+      printText.mockImplementation((text) => {
+        drawnWidth = doc.getTextWidth(text);
+        return doc;
+      });
+      drawFittedInvoiceNumber(doc, value, 10, 20, width);
+      expect(printText).toHaveBeenLastCalledWith(value, 10, 20);
+      expect(drawnWidth).toBeLessThanOrEqual(width);
+      expect(doc.getFontSize()).toBe(9.5);
+    }
+  });
+
   it("identifies book/cashbook contacts cleanly", () => {
     expect(isBookContact({ type: "book", name: "CASHBOOK" })).toBe(true);
     expect(isBookContact({ name: "cashbook" })).toBe(true);
@@ -114,6 +140,39 @@ describe("invoicePrint helpers", () => {
       ]);
     } finally {
       globalThis.FileReader = originalFileReader;
+    }
+  });
+
+  it("reuses a tab opened during the print click", () => {
+    const popup = {
+      closed: false,
+      document: { title: "", body: { innerHTML: "" } },
+      location: { replace: vi.fn() },
+      focus: vi.fn(),
+    };
+    const open = vi.spyOn(window, "open").mockReturnValue(popup);
+    const doc = { autoPrint: vi.fn(), output: vi.fn(() => "blob:invoice") };
+
+    try {
+      const pending = openPendingPrintWindow();
+      expect(showPdfPrintPreview(doc, { previewWindow: pending })).toBe(popup);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(popup.location.replace).toHaveBeenCalledWith("blob:invoice");
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("reports a blocked popup so the caller can download the PDF", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const onPopupBlocked = vi.fn();
+    const doc = { autoPrint: vi.fn(), output: vi.fn(() => "blob:invoice") };
+
+    try {
+      expect(showPdfPrintPreview(doc, { onPopupBlocked })).toBeNull();
+      expect(onPopupBlocked).toHaveBeenCalledOnce();
+    } finally {
+      open.mockRestore();
     }
   });
 
