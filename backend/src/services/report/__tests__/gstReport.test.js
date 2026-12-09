@@ -28,6 +28,55 @@ describe("ReportService.getGstReport", () => {
     mock.restoreAll();
   });
 
+  it("shows only final bills while retaining legacy bill-to-challan links", async () => {
+    const userId = oid();
+    const linkedBillId = oid();
+    const linkedChallanId = oid();
+    const legacyChallanId = oid();
+    const orphanChallanId = oid();
+    const legacyBillId = oid();
+    const makeChallan = (_id, id, billId, taxableAmount) => ({
+      _id,
+      id,
+      bill_id: billId,
+      challan_no: String(id).padStart(6, "0"),
+      challan_type: "sale",
+      date: new Date("2026-11-17T00:00:00.000Z"),
+      amount: taxableAmount * 1.18,
+      contact_id: { name: "CASHBOOK", state: "Gujarat" },
+      items: [{
+        item_id: { item_name: "WIPER", hsn_id: { hsn_code: "8512" } },
+        quantity: 1,
+        rate: taxableAmount,
+        taxable_amount: taxableAmount,
+        gst_percent: 18,
+        gst_amount: taxableAmount * 0.18,
+      }],
+    });
+
+    mock.method(User, "findById", () => ({
+      lean: async () => ({ _id: userId, gst_firm: { state: "Gujarat" } }),
+    }));
+    mock.method(Challan, "find", () => stubQueryChain([
+      makeChallan(linkedChallanId, 101, linkedBillId, 100),
+      makeChallan(orphanChallanId, 102, null, 100),
+      makeChallan(legacyChallanId, 103, null, 200),
+    ]));
+    mock.method(Bill, "find", (filter) => {
+      assert.equal(filter.is_gst, 1);
+      return stubQueryChain([
+        { _id: linkedBillId, bill_no: "000921", amount: 118, challan_ids: [linkedChallanId] },
+        { _id: legacyBillId, bill_no: "000922", amount: 236, challan_ids: [legacyChallanId] },
+      ]);
+    });
+
+    const result = await reportService.getGstReport(userId, { type: "sale" });
+
+    assert.deepEqual(result.entries.map((entry) => entry.bill_no), ["000921", "000922"]);
+    assert.deepEqual(result.entries.map((entry) => entry.vno), [101, 103]);
+    assert.equal(result.totals.bill_amount, 354);
+  });
+
   it("returns all 4 transaction types for type='all' and computes unique bill_amount across multi-item bills", async () => {
     const userId = oid();
     const saleBillId = oid();

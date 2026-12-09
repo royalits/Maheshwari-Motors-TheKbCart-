@@ -1342,6 +1342,7 @@ class ReportService {
           .map((id) => String(id)),
       ),
     ];
+    const challanIds = challans.map((ch) => ch._id).filter(Boolean);
 
     const contactIdsSet = new Set();
     const itemIdsSet = new Set();
@@ -1368,9 +1369,16 @@ class ReportService {
     const itemIdsToFetch = [...itemIdsSet];
 
     const [linkedBills, contacts, fetchedItems] = await Promise.all([
-      billIds.length > 0
-        ? Bill.find({ _id: { $in: billIds }, user_id: uid })
-            .select("_id bill_no amount")
+      challanIds.length > 0
+        ? Bill.find({
+            user_id: uid,
+            is_gst: 1,
+            $or: [
+              { _id: { $in: billIds } },
+              { challan_ids: { $in: challanIds } },
+            ],
+          })
+            .select("_id bill_no amount challan_ids")
             .lean()
         : Promise.resolve([]),
       contactIdsToFetch.length > 0
@@ -1386,6 +1394,12 @@ class ReportService {
     ]);
 
     const billById = new Map(linkedBills.map((b) => [String(b._id), b]));
+    const billByChallanId = new Map();
+    for (const bill of linkedBills) {
+      for (const challanId of bill.challan_ids || []) {
+        billByChallanId.set(String(challanId), bill);
+      }
+    }
     const contactById = new Map(contacts.map((c) => [String(c._id), c]));
     const itemById = new Map(fetchedItems.map((it) => [String(it._id), it]));
 
@@ -1451,18 +1465,18 @@ class ReportService {
     }
 
     for (const ch of challans) {
-      const linkedBill = ch.bill_id ? billById.get(String(ch.bill_id)) : null;
+      const linkedBill =
+        (ch.bill_id ? billById.get(String(ch.bill_id)) : null) ||
+        billByChallanId.get(String(ch._id));
+      if (!linkedBill) continue;
       docs.push({
         ...ch,
         _src: ch.challan_type === "sale" ? "Sale" : "Purchase",
-        _doc_key:
-          linkedBill?._id ?
-            `bill:${linkedBill._id}`
-          : `challan:${ch._id}`,
-        _doc_id: String(linkedBill?._id || ch._id),
-        _bill_no: linkedBill?.bill_no || ch.challan_no || "",
+        _doc_key: `bill:${linkedBill._id}`,
+        _doc_id: String(linkedBill._id),
+        _bill_no: linkedBill.bill_no || "",
         _voucher_bill_amount: round2(
-          linkedBill?.amount ?? ch.amount ?? 0,
+          linkedBill.amount ?? ch.amount ?? 0,
         ),
       });
     }
