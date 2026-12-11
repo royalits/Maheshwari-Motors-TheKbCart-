@@ -30,6 +30,7 @@ import {
   loadImageDataUrl,
   openPendingPrintWindow,
   preloadSignatureDataUrl,
+  resolveBillItemRemark,
   resolveLdBalanceAmount,
   showPdfPrintPreview,
 } from "../../utils/invoicePrint";
@@ -63,6 +64,15 @@ import useFirmBranding from "../../hooks/useFirmBranding";
 const getToday = () => {
   return getTodayDisplayDate();
 };
+
+const escapeHtml = (value) =>
+  String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
 
 const convertDateToISO = (ddmmyy) => {
   if (!ddmmyy) return "";
@@ -1291,7 +1301,10 @@ const BillForm = () => {
               dis3: item?.dis3 || 0,
               gstPercent: item?.gst_percent || 0,
               type: isFirmGST ? 1 : 0,
-              remark: item?.remark || "",
+              remark: resolveBillItemRemark(
+                item?.remark,
+                itemRef?.item_name || itemRef?.name,
+              ),
               itemName: itemRef?.item_name || itemRef?.name || "",
               barcode:
                 itemRef?.barcode ||
@@ -2593,7 +2606,10 @@ const BillForm = () => {
             (Number(scanItem?.gst_percent || 0) > 0 ? 1 : effectiveGstType),
           effectiveGstType,
         ),
-        remark: scanItem?.source_item_name || loadedItem?.name || "",
+        remark: resolveBillItemRemark(
+          scanItem?.remark,
+          loadedItem?.name || scanItem?.source_item_name,
+        ),
         itemName: loadedItem?.name || scanItem?.source_item_name || "",
         barcode: loadedItem?.barcode || scanItem?.source_barcode || "",
         stock: resolvePhysicalStock(loadedItem),
@@ -2975,7 +2991,7 @@ const BillForm = () => {
             <thead>
               <tr>
                 <th>S.No</th>
-                ${bill.printOption === 2 ? "<th>Item Name</th>" : "<th>Item Code</th>"}
+                <th>Item Description</th>
                 <th>Qty</th>
                 <th>Rate</th>
                 <th>Discount %</th>
@@ -2992,11 +3008,7 @@ const BillForm = () => {
                   return `
                   <tr>
                     <td>${index + 1}</td>
-                    ${
-                      bill.printOption === 2 ?
-                        `<td>${item?.name || "Unknown"}</td>`
-                      : `<td>${item?.item_id || item?.part_no || item?.barcode || "-"}</td>`
-                    }
+                    <td>${escapeHtml(resolveBillItemRemark(details.remark, item?.name))}</td>
                     <td>${details.pcs || 1}</td>
                     <td>₹${parseFloat(details.rate || 0).toFixed(2)}</td>
                     <td>${details.disPercent || 0}%</td>
@@ -3157,7 +3169,6 @@ const BillForm = () => {
     const financialYear = getFinancialYearLabel(bill.date || new Date());
     const invoiceDate =
       formatDateDDMMYYYY(bill.date) || formatDateDDMMYYYY(new Date());
-    const printOption = Number(bill.printOption ?? 2) || 2;
 
     const resolvedContact = getResolvedContact();
     const receiverName =
@@ -3252,15 +3263,7 @@ const BillForm = () => {
       const details = bill.itemDetails[itemId] || {};
       const calc = calculateItemAmount(itemId);
       const itemName = details.itemName || item?.name || "Item";
-      const itemCode =
-        details.itemCode ||
-        item?.item_id ||
-        item?.itemId ||
-        item?.part_no ||
-        item?.barcode ||
-        "-";
-      const remark = details.remark || "";
-      const description = printOption === 2 ? remark || itemName : itemCode;
+      const description = resolveBillItemRemark(details.remark, itemName);
       const hsn =
         item?.hsn_id?.hsn_code || item?.hsn_number || item?.hsn_code || "--";
       const qty = Number(details.pcs || 1);
@@ -3552,7 +3555,7 @@ const BillForm = () => {
       hideDiscountColumns ?
         [
           "Sr.",
-          printOption === 2 ? "Item Description" : "Item Code",
+          "Item Description",
           "HSN",
           "Qty.",
           "Rate",
@@ -3565,7 +3568,7 @@ const BillForm = () => {
         ]
       : [
           "Sr.",
-          printOption === 2 ? "Item Description" : "Item Code",
+          "Item Description",
           "HSN",
           "Qty.",
           "Rate",
@@ -3807,15 +3810,7 @@ const BillForm = () => {
         const details = bill.itemDetails[itemId] || {};
         const calc = calculateItemAmount(itemId);
         const itemName = details.itemName || item?.name || "Item";
-        const itemCode =
-          details.itemCode ||
-          item?.item_id ||
-          item?.itemId ||
-          item?.part_no ||
-          item?.barcode ||
-          "-";
-        const remark = details.remark || "";
-        const description = printOption === 2 ? remark || itemName : itemCode;
+        const description = resolveBillItemRemark(details.remark, itemName);
 
         return [
           description || "--",
@@ -4683,6 +4678,10 @@ const BillForm = () => {
           const resolvedRate = Number.isFinite(rawRate) ? rawRate : 0;
           return {
             item_id: baseItemId,
+            remark: resolveBillItemRemark(
+              details.remark,
+              details.itemName || item?.name,
+            ),
             quantity: parseFloat(details.pcs || 1),
             rate: resolvedRate,
             discount: Math.max(0, parseFloat(details.disPercent || 0)),
@@ -6498,7 +6497,7 @@ const BillForm = () => {
           </div>
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium w-32">Print Format:</span>
+              <span className="text-sm font-medium w-32">Challan Print Format:</span>
               <select
                 value={bill.printOption}
                 onChange={(e) =>
@@ -6513,6 +6512,9 @@ const BillForm = () => {
                 <option value={2}>Print 2 - Show Item Name</option>
               </select>
             </div>
+            <p className="text-xs text-gray-500">
+              Bill PDF always prints the Remark for each item.
+            </p>
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium w-32">Discount Cols:</span>
               <label className="flex items-center gap-1.5 cursor-pointer text-sm font-normal">

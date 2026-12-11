@@ -46,6 +46,7 @@ import {
   loadImageDataUrl,
   openPendingPrintWindow,
   preloadSignatureDataUrl,
+  resolveBillItemRemark,
   resolveLdBalanceAmount,
   showPdfPrintPreview,
 } from "../../utils/invoicePrint";
@@ -1371,13 +1372,6 @@ const BillList = () => {
       .filter(Boolean)
       .join(", ");
 
-    const printOption =
-      Number(
-        challans.find((challan) => Number(challan?.print_option ?? 0) > 0)
-          ?.print_option ??
-          billData?.print_option ??
-          2,
-      ) || 2;
 
     const missingItemIds = Array.from(
       new Set(
@@ -1441,21 +1435,10 @@ const BillList = () => {
           item?.hsn_code ||
           item?.hsn ||
           "";
-        const remark = item?.remark || item?.remarks || "";
-        const itemCode =
-          fullItemRef?.item_id ||
-          fullItemRef?.itemId ||
-          itemRef?.item_id ||
-          itemRef?.itemId ||
-          item?.item_code ||
-          item?.source_item_code ||
-          fullItemRef?.barcode ||
-          itemRef?.barcode ||
-          "";
-        const description =
-          printOption === 2 ?
-            toMandatoryText(remark || itemName, "Item")
-          : toMandatoryText(itemCode, "Item");
+        const description = resolveBillItemRemark(
+          item?.remark || item?.remarks,
+          itemName,
+        );
 
         const quantity = toNumberValue(item?.quantity, 0);
         const rate = toNumberValue(item?.rate, 0);
@@ -2254,7 +2237,7 @@ const BillList = () => {
       hideDiscountColumns ?
         [
           "Sr.",
-          printOption === 2 ? "Item Description" : "Item Code",
+          "Item Description",
           "HSN",
           "Qty.",
           "Rate",
@@ -2267,7 +2250,7 @@ const BillList = () => {
         ]
       : [
           "Sr.",
-          printOption === 2 ? "Item Description" : "Item Code",
+          "Item Description",
           "HSN",
           "Qty.",
           "Rate",

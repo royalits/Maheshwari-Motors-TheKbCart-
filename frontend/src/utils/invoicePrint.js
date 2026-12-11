@@ -13,6 +13,9 @@ export const isBookContact = (contact = {}) =>
         )),
   );
 
+export const resolveBillItemRemark = (remark, itemName) =>
+  String(remark ?? "").trim() || String(itemName ?? "").trim() || "Item";
+
 export const hasCompletePrintableBill = (billRaw = {}) => {
   if (!billRaw || typeof billRaw !== "object") return false;
   const challans = Array.isArray(billRaw.challan_ids)

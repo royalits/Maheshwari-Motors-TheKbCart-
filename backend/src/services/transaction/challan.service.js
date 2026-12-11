@@ -305,6 +305,11 @@ class ChallanService {
       const dis3Input = item.dis3 ?? 0;
       const gstPercentInput = item.gst_percent ?? item.gstPercent ?? 0;
       const lineTypeInput = item.is_gst ?? item.isGst ?? challanIsGst;
+      const remark = item.remark ?? "";
+
+      if (typeof remark !== "string") {
+        throw ApiError.badRequest(`items[${index}].remark must be a string`);
+      }
 
       if (rateInput === undefined) {
         throw ApiError.badRequest(`items[${index}].rate is required`);
@@ -396,6 +401,7 @@ class ChallanService {
 
       return {
         item_id: item.item_id,
+        remark: remark.trim(),
         quantity,
         rate,
         discount: discountPercent,

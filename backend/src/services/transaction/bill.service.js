@@ -438,6 +438,7 @@ class BillService {
           line.source_challan_id._id
         : line.source_challan_id || null,
       item_id: itemId,
+      remark: String(line.remark ?? "").trim(),
       quantity: Number(line.quantity) || 0,
       rate: Number(line.rate) || 0,
       discount: Number(line.discount) || 0,

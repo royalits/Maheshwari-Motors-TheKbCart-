@@ -48,6 +48,7 @@ const autoBillItemSchema = new mongoose.Schema(
       ref: "Item",
       required: true,
     },
+    remark: { type: String, default: "", trim: true },
     quantity: { type: Number, default: 1 },
     rate: { type: Number, required: true },
     discount: { type: Number, default: 0 },

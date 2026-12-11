@@ -6,11 +6,21 @@ import {
   isBookContact,
   loadImageDataUrl,
   openPendingPrintWindow,
+  resolveBillItemRemark,
   resolveLdBalanceAmount,
   showPdfPrintPreview,
 } from "../invoicePrint";
 
 describe("invoicePrint helpers", () => {
+  it("prints an edited remark and falls back to the item name for older bills", () => {
+    expect(resolveBillItemRemark("  Custom line description  ", "Master item")).toBe(
+      "Custom line description",
+    );
+    expect(resolveBillItemRemark("", "Master item")).toBe("Master item");
+    expect(resolveBillItemRemark(null, "Master item")).toBe("Master item");
+    expect(resolveBillItemRemark("   ", "  Master item  ")).toBe("Master item");
+  });
+
   it("prints the full invoice number with leading zeros inside both PDF detail widths", () => {
     const doc = new jsPDF({ unit: "mm", format: "a4" });
     doc.setFont("times", "bold");
