@@ -8,18 +8,19 @@ import { getResponseData, getResponseList, getEntityId } from "../../services/ap
 import useSaveShortcut from "../../hooks/useSaveShortcut";
 import useKeyboardShortcuts from "../../hooks/useKeyboardShortcuts";
 
-const toDisplay = (iso) => {
-  if (!iso) return "";
-  const [yyyy, mm, dd] = iso.split("-");
-  return `${dd}/${mm}/${yyyy}`;
+const toInputDate = (value) => {
+  if (!value) return "";
+  const isoDate = String(value).match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoDate) return isoDate[1];
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
 };
 
-const toISO = (display) => {
-  if (!display) return "";
-  const parts = display.split("/");
-  if (parts.length !== 3) return "";
-  const [dd, mm, yyyy] = parts;
-  return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+const toDisplay = (value) => {
+  const isoDate = toInputDate(value);
+  if (!isoDate) return "";
+  const [yyyy, mm, dd] = isoDate.split("-");
+  return `${dd}/${mm}/${yyyy}`;
 };
 
 const BillAutomation = () => {
@@ -193,20 +194,12 @@ const BillAutomation = () => {
     {
       key: "from_date",
       label: "From Date",
-      render: (value) => {
-        if (!value) return "-";
-        const [yyyy, mm, dd] = new Date(value).toISOString().split('T')[0].split('-');
-        return `${dd}/${mm}/${yyyy}`;
-      },
+      render: (value) => toDisplay(value) || "-",
     },
     {
       key: "to_date",
       label: "To Date",
-      render: (value) => {
-        if (!value) return "-";
-        const [yyyy, mm, dd] = new Date(value).toISOString().split('T')[0].split('-');
-        return `${dd}/${mm}/${yyyy}`;
-      },
+      render: (value) => toDisplay(value) || "-",
     },
     {
       key: "is_active",
@@ -283,7 +276,7 @@ const BillAutomation = () => {
       return;
     }
 
-    if (new Date(toISO(formData.from_date)) >= new Date(toISO(formData.to_date))) {
+    if (formData.from_date >= formData.to_date) {
       showToast("To date must be after from date", "error");
       return;
     }
@@ -302,8 +295,8 @@ const BillAutomation = () => {
         party_id: formData.party_id,
         brand_ids: formData.brand_ids,
         label_id: formData.label_id || "",
-        from_date: toISO(formData.from_date),
-        to_date: toISO(formData.to_date),
+        from_date: formData.from_date,
+        to_date: formData.to_date,
         amount: Number(formData.amount),
         per_day_bill: Number(formData.per_day_bill) || 0,
         is_active: formData.is_active,
@@ -359,8 +352,8 @@ const BillAutomation = () => {
       party_name: rule.party_name,
       brand_ids: rule.brand_ids || [],
       label_id: rule.label_id?.toString() || "",
-      from_date: rule.from_date ? toDisplay(new Date(rule.from_date).toISOString().split("T")[0]) : "",
-      to_date: rule.to_date ? toDisplay(new Date(rule.to_date).toISOString().split("T")[0]) : "",
+      from_date: toInputDate(rule.from_date),
+      to_date: toInputDate(rule.to_date),
       amount: rule.amount || "",
       per_day_bill: rule.per_day_bill || 0,
       is_active: rule.is_active,
@@ -571,13 +564,11 @@ const BillAutomation = () => {
               </label>
               <Input
                 type="date"
+                calendarButton
                 placeholder="dd/mm/yyyy"
                 value={formData.from_date}
                 onChange={(val) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    from_date: toDisplay(val) || val,
-                  }))
+                  setFormData((prev) => ({ ...prev, from_date: val }))
                 }
                 required
               />
@@ -588,13 +579,11 @@ const BillAutomation = () => {
               </label>
               <Input
                 type="date"
+                calendarButton
                 placeholder="dd/mm/yyyy"
                 value={formData.to_date}
                 onChange={(val) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    to_date: toDisplay(val) || val,
-                  }))
+                  setFormData((prev) => ({ ...prev, to_date: val }))
                 }
                 required
               />
@@ -621,19 +610,24 @@ const BillAutomation = () => {
           </div>
 
           {/* Auto Convert Toggle */}
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              id="is_active"
-              checked={formData.is_active}
-              onChange={(e) =>
-                setFormData((prev) => ({ ...prev, is_active: e.target.checked }))
-              }
-              className="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500"
-            />
-            <label htmlFor="is_active" className="text-sm font-medium text-gray-700">
-              Enable automatic bill generation
-            </label>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="is_active"
+                checked={formData.is_active}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, is_active: e.target.checked }))
+                }
+                className="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500"
+              />
+              <label htmlFor="is_active" className="text-sm font-medium text-gray-700">
+                Enable automatic bill generation
+              </label>
+            </div>
+            <p className="ml-6 text-xs text-gray-500">
+              Enabled rules run at backend startup and daily at midnight (IST), when matching stock is available.
+            </p>
           </div>
 
           {/* Form Actions */}

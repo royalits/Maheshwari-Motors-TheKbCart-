@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { Button, Input, Select, Textarea } from "../../components/ui";
@@ -123,6 +123,9 @@ const OutStandings = ({
 }) => {
   const { showToast } = useStore();
   const location = useLocation();
+  const navigate = useNavigate();
+  const transactionMasterReturn =
+    location.state?.transactionMasterReturn || null;
   const settlementState = useMemo(() => {
     if (location.state?.settleTransaction) return location.state.settleTransaction;
 
@@ -738,6 +741,33 @@ const OutStandings = ({
       ...prev,
       [billId]: Number((currentAlloc + allocateAmount).toFixed(2)),
     }));
+  };
+
+  const handleCancelTransactionSettlement = () => {
+    if (!transactionMasterReturn?.transaction) return;
+    navigate("/masters/transaction-master", {
+      state: {
+        transactionMasterWorkflow: {
+          action: "showTransaction",
+          transaction: transactionMasterReturn.transaction,
+        },
+      },
+    });
+  };
+
+  const handleCloseSettlementReceipt = () => {
+    if (!transactionMasterReturn?.transaction) {
+      setIsReceiptOpen(false);
+      return;
+    }
+
+    navigate("/masters/transaction-master", {
+      state: {
+        transactionMasterWorkflow: {
+          action: "newTransaction",
+        },
+      },
+    });
   };
 
   const handleSubmit = async () => {
@@ -1401,6 +1431,15 @@ const OutStandings = ({
             >
               Settle Bills
             </Button>
+            {transactionMasterReturn?.transaction && (
+              <Button
+                variant="outline"
+                className="w-full mt-2"
+                onClick={handleCancelTransactionSettlement}
+              >
+                Cancel
+              </Button>
+            )}
             {lastSettlement && (
               <Button
                 variant="outline"
@@ -1646,7 +1685,7 @@ const OutStandings = ({
 
       <Modal
         isOpen={isReceiptOpen}
-        onClose={() => setIsReceiptOpen(false)}
+        onClose={handleCloseSettlementReceipt}
         title="Settlement Summary"
         size="lg"
       >
@@ -1760,8 +1799,13 @@ const OutStandings = ({
             </div>
 
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setIsReceiptOpen(false)}>
-                Close
+              <Button
+                variant="outline"
+                onClick={handleCloseSettlementReceipt}
+              >
+                {transactionMasterReturn?.transaction
+                  ? "Next Transaction"
+                  : "Close"}
               </Button>
               <Button onClick={() => generateSettlementPDF(lastSettlement)}>
                 Download PDF

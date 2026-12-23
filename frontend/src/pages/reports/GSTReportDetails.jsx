@@ -6,7 +6,7 @@ import {
   getResponseData,
   toNumber,
 } from "../../services/apiUtils";
-import { FaPrint, FaSyncAlt } from "react-icons/fa";
+import { FaFileExcel, FaPrint, FaSyncAlt } from "react-icons/fa";
 import {
   buildGstReportPdfDoc,
   computeGstTotals,
@@ -37,6 +37,25 @@ const escapePrintText = (value) =>
     "'": "&#39;",
   })[character]);
 
+const buildGstReportParams = (filters) => {
+  const params = {
+    type: filters.type,
+    from_date: toISODate(filters.dateFrom) || filters.dateFrom || undefined,
+    to_date: toISODate(filters.dateTo) || filters.dateTo || undefined,
+    ac_name: filters.acName || undefined,
+    gstin: filters.gstin || undefined,
+    hsn_code: filters.hsnCode || undefined,
+  };
+
+  Object.keys(params).forEach((key) => {
+    if (params[key] === undefined) {
+      delete params[key];
+    }
+  });
+
+  return params;
+};
+
 const GSTReportDetails = () => {
   const { showToast } = useStore();
   const activeRequestControllerRef = useRef(null);
@@ -51,6 +70,7 @@ const GSTReportDetails = () => {
   });
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const selectedTypeLabel =
     GST_REPORT_TYPES.find((option) => option.value === filters.type)?.label ||
@@ -66,6 +86,39 @@ const GSTReportDetails = () => {
     doc.save(
       `gst-report-${filters.type}-${filters.dateFrom || "all"}-to-${filters.dateTo || "all"}.pdf`,
     );
+  };
+
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const { buildGstReportExcel } = await import(
+        "../../utils/gstReportExcel"
+      );
+      const buffer = await buildGstReportExcel({
+        displayRows,
+        totals,
+      });
+      const blob = new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `gst-report-${filters.type}-${filters.dateFrom || "all"}-to-${filters.dateTo || "all"}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      showToast("GST report exported successfully", "success");
+    } catch (error) {
+      console.error("Failed to export GST report", error);
+      showToast(
+        error?.response?.data?.message || "Failed to export GST report",
+        "error",
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleIndividualPrint = (row) => {
@@ -161,27 +214,11 @@ const GSTReportDetails = () => {
   const handleView = useCallback(async (signal) => {
     setLoading(true);
     try {
-      const fromIso = toISODate(filters.dateFrom) || filters.dateFrom || undefined;
-      const toIso = toISODate(filters.dateTo) || filters.dateTo || undefined;
-
-      const params = {
-        type: filters.type,
-        from_date: fromIso,
-        to_date: toIso,
-        ac_name: filters.acName || undefined,
-        gstin: filters.gstin || undefined,
-        hsn_code: filters.hsnCode || undefined,
-      };
-
-      Object.keys(params).forEach((key) => {
-        if (params[key] === undefined) {
-          delete params[key];
-        }
-      });
-
+      const params = buildGstReportParams(filters);
       const res = await api.get("/reports/gst-report", {
         params,
         signal,
+        skipCache: true,
         timeout: 60000,
       });
       if (signal?.aborted) return;
@@ -386,11 +423,6 @@ const GSTReportDetails = () => {
       <td className="px-1.5 py-1.5 gst-col-num">
         {toNumber(row.net, 0).toLocaleString()}
       </td>
-      <td className="px-1.5 py-1.5 gst-col-num font-semibold text-gray-900">
-        {row.showBillAmount
-          ? toNumber(row.displayBillAmount, 0).toLocaleString("en-IN")
-          : "-"}
-      </td>
       <td className="px-1.5 py-1.5 text-center gst-print-hide">
         <div className="flex items-center justify-center gap-1">
           <button
@@ -401,6 +433,11 @@ const GSTReportDetails = () => {
             <FaPrint size={13} />
           </button>
         </div>
+      </td>
+      <td className="px-1.5 py-1.5 gst-col-num font-semibold text-gray-900">
+        {row.showBillAmount
+          ? toNumber(row.displayBillAmount, 0).toLocaleString("en-IN")
+          : "-"}
       </td>
     </tr>
   );
@@ -447,6 +484,14 @@ const GSTReportDetails = () => {
             className="flex items-center gap-2"
           >
             <FaSyncAlt /> Refresh
+          </Button>
+          <Button
+            variant="outline"
+            onClick={handleExportExcel}
+            disabled={exporting || loading}
+            className="flex items-center gap-2"
+          >
+            <FaFileExcel /> {exporting ? "Exporting..." : "Download Excel"}
           </Button>
           <Button onClick={handlePrint} className="flex items-center gap-2">
             <FaPrint /> Print
@@ -583,10 +628,10 @@ const GSTReportDetails = () => {
                 <th className="px-1.5 py-2 text-right">CGST Amount</th>
                 <th className="px-1.5 py-2 text-right">IGST Amount</th>
                 <th className="px-1.5 py-2 text-right">Net</th>
-                <th className="px-1.5 py-2 text-right">Net Amount (Bill)</th>
                 <th className="px-1.5 py-2 text-center gst-print-hide">
                   Actions
                 </th>
+                <th className="px-1.5 py-2 text-right">Net Amount (Bill)</th>
               </tr>
             </thead>
             <tbody>
@@ -638,10 +683,10 @@ const GSTReportDetails = () => {
                       <td className="px-1.5 py-2 text-right text-[13px] font-bold text-slate-900">
                         ₹{sec.totals.net.toLocaleString()}
                       </td>
+                      <td className="px-1.5 py-2 gst-print-hide"></td>
                       <td className="px-1.5 py-2 text-right text-[13px] font-bold text-slate-900">
                         ₹{sec.totals.billAmount.toLocaleString("en-IN")}
                       </td>
-                      <td className="px-1.5 py-2 gst-print-hide"></td>
                     </tr>
                   </React.Fragment>
                 ))

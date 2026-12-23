@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { FaPlus, FaEye, FaEdit, FaTrash, FaPrint, FaDownload } from "react-icons/fa";
 import { FaMoneyBillTransfer } from "react-icons/fa6";
 import { DataTable, Modal, DeleteConfirmDialog } from "../../components/common";
@@ -56,6 +56,16 @@ const formatDate = (value) => {
   const mm = String(date.getMonth() + 1).padStart(2, "0");
   const yyyy = date.getFullYear();
   return `${dd}/${mm}/${yyyy}`;
+};
+
+const hasUnsettledAmount = (transaction) => {
+  const settledAmount =
+    Number(transaction?.settlement_summary?.settled_amount || 0) +
+    Number(transaction?.settlement_summary?.settlement_discount_amount || 0);
+  return (
+    String(transaction?.settlement_status || "").toLowerCase() !== "settled" &&
+    Number(transaction?.amount || 0) - settledAmount > 0.009
+  );
 };
 
 const formatChequeDate = (value) => {
@@ -253,6 +263,7 @@ const getNextChequeReference = (transactions) => {
 const TransactionMaster = () => {
   const { showToast, user, setUser } = useStore();
   const navigate = useNavigate();
+  const location = useLocation();
   const [activeBook, setActiveBook] = useState("all");
   const [transactions, setTransactions] = useState([]);
   const [parties, setParties] = useState([]);
@@ -268,6 +279,7 @@ const TransactionMaster = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [selectedTransaction, setSelectedTransaction] = useState(null);
+  const [lastCreatedTransaction, setLastCreatedTransaction] = useState(null);
   const [formData, setFormData] = useState(INITIAL_FORM);
   const [deleteDialog, setDeleteDialog] = useState({
     isOpen: false,
@@ -412,6 +424,7 @@ const TransactionMaster = () => {
   useKeyboardShortcuts({
     onAdd: () => {
       setFormData(INITIAL_FORM);
+      setLastCreatedTransaction(null);
       setIsAddModalOpen(true);
     },
     onRefresh: fetchTransactions,
@@ -427,6 +440,27 @@ const TransactionMaster = () => {
     fetchChequeSetups();
     fetchCashOpeningBalance();
   }, []);
+
+  useEffect(() => {
+    const workflow = location.state?.transactionMasterWorkflow;
+    if (!workflow) return;
+
+    if (workflow.action === "showTransaction" && workflow.transaction) {
+      setIsAddModalOpen(false);
+      setIsEditModalOpen(false);
+      setSelectedTransaction(workflow.transaction);
+      setIsViewModalOpen(true);
+    } else if (workflow.action === "newTransaction") {
+      setIsViewModalOpen(false);
+      setIsEditModalOpen(false);
+      setSelectedTransaction(null);
+      setLastCreatedTransaction(null);
+      setFormData(INITIAL_FORM);
+      setIsAddModalOpen(true);
+    }
+
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.key, location.pathname, location.state, navigate]);
 
   useEffect(() => {
     if (isAddModalOpen || isEditModalOpen) {
@@ -1097,6 +1131,14 @@ const TransactionMaster = () => {
     settleAfterCreate = false,
   } = {}) => {
     // Validation
+    if (
+      settleAfterCreate &&
+      !["party", "supplier"].includes(contactType || formData.contact_type)
+    ) {
+      showToast("Settlement is available for party or supplier transactions", "warning");
+      return;
+    }
+
     if (!formData.type || !formData.amount) {
       showToast("Please fill all required fields", "error");
       return;
@@ -1122,6 +1164,31 @@ const TransactionMaster = () => {
         savedTransaction = res?.data?.data || null;
         showToast("Transaction created successfully", "success");
       }
+      const transactionForReturn =
+        !isEditModalOpen && savedTransaction
+          ? {
+              ...savedTransaction,
+              _id: getEntityId(savedTransaction),
+              transaction_no:
+                savedTransaction.transaction_no || formData.transaction_no,
+              type: savedTransaction.type || formData.type,
+              amount: savedTransaction.amount ?? Number(formData.amount),
+              date: savedTransaction.date || payload.date,
+              contact_type:
+                savedTransaction.contact_type ||
+                contactType ||
+                formData.contact_type,
+              contact_id:
+                savedTransaction.contact_id || formData.contact_id,
+              bank_id: savedTransaction.bank_id || formData.bank_id,
+              reference: savedTransaction.reference ?? formData.reference,
+              remarks: savedTransaction.remarks ?? formData.remarks,
+            }
+          : null;
+      if (transactionForReturn) {
+        setLastCreatedTransaction(transactionForReturn);
+      }
+
       await fetchTransactions();
       if (isEditModalOpen) {
         setIsEditModalOpen(false);
@@ -1132,17 +1199,18 @@ const TransactionMaster = () => {
       setSelectedTransaction(null);
       if (settleAfterCreate && savedTransaction) {
         const settleTransaction = {
-          transaction_id: getEntityId(savedTransaction),
-          contact_type: contactType,
+          transaction_id: getEntityId(transactionForReturn),
+          contact_type: transactionForReturn.contact_type,
           contact_id:
-            getEntityId(savedTransaction.contact_id) || formData.contact_id,
-          type: savedTransaction.type || formData.type,
+            getEntityId(transactionForReturn.contact_id) || formData.contact_id,
+          type: transactionForReturn.type,
           payment_type: PAYMENT_TYPE_BY_TRANSACTION_TYPE[formData.type],
-          amount: Number(savedTransaction.amount ?? formData.amount) || 0,
+          amount: Number(transactionForReturn.amount) || 0,
           bank_id:
-            getEntityId(savedTransaction.bank_id) || formData.bank_id || "",
-          reference_no: savedTransaction.reference || formData.reference || "",
-          date: convertDateFromISO(savedTransaction.date) || formData.date,
+            getEntityId(transactionForReturn.bank_id) || formData.bank_id || "",
+          reference_no:
+            transactionForReturn.reference || formData.reference || "",
+          date: convertDateFromISO(transactionForReturn.date) || formData.date,
         };
         const params = new URLSearchParams({
           settle: "1",
@@ -1159,6 +1227,9 @@ const TransactionMaster = () => {
         navigate(`/transactions/outstandings?${params.toString()}`, {
           state: {
             settleTransaction,
+            transactionMasterReturn: {
+              transaction: transactionForReturn,
+            },
           },
         });
       } else if (!isEditModalOpen) {
@@ -1184,6 +1255,66 @@ const TransactionMaster = () => {
     await submitTransaction({
       contactType: formData.contact_type,
       settleAfterCreate: true,
+    });
+  };
+
+  const closeTransactionForm = () => {
+    const shouldShowLastTransaction =
+      isAddModalOpen && !isEditModalOpen && lastCreatedTransaction;
+    setIsAddModalOpen(false);
+    setIsEditModalOpen(false);
+    setFormData(INITIAL_FORM);
+    if (shouldShowLastTransaction) {
+      setSelectedTransaction(lastCreatedTransaction);
+      setIsViewModalOpen(true);
+    }
+  };
+
+  const handleOpenSettlement = (transaction) => {
+    const transactionType = resolveTransactionContactType(transaction);
+    const transactionId = getEntityId(transaction);
+    const contactId = getEntityId(transaction.contact_id);
+    const paymentType = PAYMENT_TYPE_BY_TRANSACTION_TYPE[transaction.type];
+
+    if (!["party", "supplier"].includes(transactionType)) {
+      showToast("Settlement is available for party or supplier transactions", "warning");
+      return;
+    }
+    if (!transactionId || !contactId || !paymentType) {
+      showToast("Transaction details are incomplete for settlement", "error");
+      return;
+    }
+
+    const settleTransaction = {
+      transaction_id: transactionId,
+      contact_type: transactionType,
+      contact_id: contactId,
+      type: transaction.type,
+      payment_type: paymentType,
+      amount: Number(transaction.amount) || 0,
+      bank_id: getEntityId(transaction.bank_id) || "",
+      reference_no: transaction.reference || "",
+      date: convertDateFromISO(transaction.date) || getToday(),
+    };
+    const params = new URLSearchParams({
+      settle: "1",
+      contact_type: settleTransaction.contact_type,
+      contact_id: String(settleTransaction.contact_id),
+      transaction_id: String(settleTransaction.transaction_id),
+      type: String(settleTransaction.type),
+      payment_type: settleTransaction.payment_type,
+      amount: String(settleTransaction.amount),
+      bank_id: String(settleTransaction.bank_id),
+      reference_no: settleTransaction.reference_no,
+      date: String(settleTransaction.date),
+    });
+
+    setIsViewModalOpen(false);
+    navigate(`/transactions/outstandings?${params.toString()}`, {
+      state: {
+        settleTransaction,
+        transactionMasterReturn: { transaction },
+      },
     });
   };
 
@@ -1235,6 +1366,7 @@ const TransactionMaster = () => {
         <Button
           onClick={() => {
             setFormData(INITIAL_FORM);
+            setLastCreatedTransaction(null);
             setIsAddModalOpen(true);
           }}
           className="flex items-center gap-2"
@@ -1408,12 +1540,25 @@ const TransactionMaster = () => {
                 <p>
                   {selectedTransaction.partyName ||
                     selectedTransaction.contact_id?.name ||
+                    resolveContact(selectedTransaction.contact_id)?.name ||
                     "N/A"}
                 </p>
               </div>
               <div>
                 <label className="font-medium">Amount:</label>
                 <p>₹{(Number(selectedTransaction.amount) || 0).toFixed(2)}</p>
+              </div>
+              <div>
+                <label className="font-medium">Settled Amount:</label>
+                <p>
+                  ₹
+                  {(
+                    Number(
+                      selectedTransaction.settlement_summary?.settled_amount ||
+                        0,
+                    ) || 0
+                  ).toFixed(2)}
+                </p>
               </div>
               <div>
                 <label className="font-medium">Bank:</label>
@@ -1440,26 +1585,35 @@ const TransactionMaster = () => {
                 <p>{selectedTransaction.remarks || "N/A"}</p>
               </div>
             </div>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setIsViewModalOpen(false);
-                setSelectedTransaction(null);
-              }}
-            >
-              Close
-            </Button>
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setIsViewModalOpen(false);
+                  setSelectedTransaction(null);
+                }}
+              >
+                Close
+              </Button>
+              <Button
+                onClick={() => handleOpenSettlement(selectedTransaction)}
+                disabled={
+                  !hasUnsettledAmount(selectedTransaction) ||
+                  !["party", "supplier"].includes(
+                    resolveTransactionContactType(selectedTransaction),
+                  )
+                }
+              >
+                Settle Amount
+              </Button>
+            </div>
           </div>
         )}
       </Modal>
 
       <Modal
         isOpen={isAddModalOpen || isEditModalOpen}
-        onClose={() => {
-          setIsAddModalOpen(false);
-          setIsEditModalOpen(false);
-          setFormData(INITIAL_FORM);
-        }}
+        onClose={closeTransactionForm}
         title={isEditModalOpen ? "Edit Transaction" : "Add Transaction"}
         size="md"
       >
@@ -1669,11 +1823,7 @@ const TransactionMaster = () => {
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                setIsAddModalOpen(false);
-                setIsEditModalOpen(false);
-                setFormData(INITIAL_FORM);
-              }}
+              onClick={closeTransactionForm}
             >
               Cancel
             </Button>
@@ -1681,6 +1831,7 @@ const TransactionMaster = () => {
               type="button"
               variant="outline"
               onClick={handleSettleTransaction}
+              disabled={!["party", "supplier"].includes(formData.contact_type)}
             >
               Settle Transaction
             </Button>

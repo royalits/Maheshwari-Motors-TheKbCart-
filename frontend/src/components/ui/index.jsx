@@ -230,7 +230,7 @@ export const Input = React.forwardRef(({
   allowNegative = false,
   trimSpaces = true,
   error,
-  calendarButton = false,
+  calendarButton = true,
   ...props
 }, ref) => {
   const hiddenDateRef = useRef(null);

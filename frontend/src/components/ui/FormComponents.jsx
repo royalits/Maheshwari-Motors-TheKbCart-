@@ -14,7 +14,7 @@ export const FormField = ({ label, error, required, children, className = "" }) 
   </div>
 );
 
-export const Input = React.forwardRef(({ error, allowSpaces = true, allowZero = true, allowNegative = false, trimSpaces = true, calendarButton = false, ...props }, ref) => {
+export const Input = React.forwardRef(({ error, allowSpaces = true, allowZero = true, allowNegative = false, trimSpaces = true, calendarButton = true, ...props }, ref) => {
   if (props.type === 'date') {
     return (
       <SharedInput

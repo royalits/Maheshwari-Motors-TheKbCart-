@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Input } from "../index";
+import { Input as FormInput } from "../FormComponents";
 
 const getDatePickers = () => screen.getAllByLabelText("Pick date");
 const getCalendarButtons = () =>
@@ -16,6 +17,24 @@ const mockShowPicker = (picker) => {
 };
 
 describe("Input date calendar button", () => {
+  it("shows a working calendar button by default", () => {
+    render(<Input type="date" value="" onChange={vi.fn()} />);
+    const showPicker = mockShowPicker(getDatePickers()[0]);
+
+    fireEvent.click(getCalendarButtons()[0]);
+
+    expect(showPicker).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the calendar button enabled through the shared form Input", () => {
+    render(<FormInput type="date" value="" onChange={vi.fn()} />);
+    const showPicker = mockShowPicker(getDatePickers()[0]);
+
+    fireEvent.click(getCalendarButtons()[0]);
+
+    expect(showPicker).toHaveBeenCalledOnce();
+  });
+
   it("opens only its associated picker on each click", () => {
     render(
       <>
