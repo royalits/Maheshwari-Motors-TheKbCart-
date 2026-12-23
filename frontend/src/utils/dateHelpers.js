@@ -83,7 +83,7 @@ export const toISODate = (value) => {
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) return raw.slice(0, 10);
 
-  const match = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2}|\d{4})$/);
+  const match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$/);
   if (!match) return "";
 
   const [, dd, mm, yyyy] = match;
@@ -99,6 +99,32 @@ export const toISODate = (value) => {
   if (month < 1 || month > 12 || day < 1 || day > 31) {
     return "";
   }
+
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+};
+
+export const toISODateWithDay = (dayValue, existingDate) => {
+  const isoDate = toISODate(existingDate);
+  const day = Number(dayValue);
+  if (!isoDate || !Number.isInteger(day) || day < 1) return "";
+
+  const [year, month] = isoDate.split("-").map(Number);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31,
+    leapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ][month - 1];
+  if (!daysInMonth || day > daysInMonth) return "";
 
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };

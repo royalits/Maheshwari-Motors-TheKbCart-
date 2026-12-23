@@ -234,6 +234,22 @@ const INITIAL_FORM = {
   remarks: "",
 };
 
+const getNextChequeReference = (transactions) => {
+  const lastChequeNumber = transactions
+    .map((transaction) =>
+      String(transaction?.reference || "")
+        .trim()
+        .match(/^(.*?)(\d+)$/),
+    )
+    .find(Boolean);
+
+  if (!lastChequeNumber) return "";
+
+  const [, prefix, digits] = lastChequeNumber;
+  const nextNumber = (BigInt(digits) + 1n).toString().padStart(digits.length, "0");
+  return `${prefix}${nextNumber}`;
+};
+
 const TransactionMaster = () => {
   const { showToast, user, setUser } = useStore();
   const navigate = useNavigate();
@@ -424,6 +440,55 @@ const TransactionMaster = () => {
       }
     }
   }, [isAddModalOpen, isEditModalOpen]);
+
+  useEffect(() => {
+    if (
+      !isAddModalOpen ||
+      formData.contact_type !== "supplier" ||
+      formData.type !== TRANSACTION_TYPES.BANK_PAYMENT
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const fetchNextChequeReference = async () => {
+      try {
+        const res = await api.get("/transactions", {
+          params: {
+            type: TRANSACTION_TYPES.BANK_PAYMENT,
+            page: 1,
+            limit: 500,
+          },
+        });
+        if (cancelled) return;
+
+        const nextReference = getNextChequeReference(getResponseList(res));
+        if (nextReference) {
+          setFormData((previous) =>
+            previous.reference.trim() ||
+            previous.type !== TRANSACTION_TYPES.BANK_PAYMENT ||
+            previous.contact_type !== "supplier"
+              ? previous
+              : { ...previous, reference: nextReference },
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          showToast("Failed to fetch the latest cheque number", "error");
+        }
+      }
+    };
+
+    fetchNextChequeReference();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isAddModalOpen,
+    formData.contact_type,
+    formData.type,
+    showToast,
+  ]);
 
   const getBookTransactionTypes = (book) => {
     switch (book) {
@@ -1405,7 +1470,6 @@ const TransactionMaster = () => {
                 Transaction No
               </label>
               <input
-                ref={firstFieldRef}
                 name="transaction_no"
                 value={formData.transaction_no}
                 onChange={handleNativeInputChange}
@@ -1418,6 +1482,7 @@ const TransactionMaster = () => {
                 Contact Type *
               </label>
               <select
+                ref={firstFieldRef}
                 name="contact_type"
                 value={formData.contact_type}
                 onChange={(e) => {

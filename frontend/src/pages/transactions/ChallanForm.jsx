@@ -6,9 +6,8 @@ import {
   FaTimes,
   FaSave,
   FaPrint,
-  FaCalendarAlt,
 } from "react-icons/fa";
-import { Button, SearchableSelect } from "../../components/ui";
+import { Button, Input, SearchableSelect } from "../../components/ui";
 import useStore from "../../store";
 import useFirmBranding from "../../hooks/useFirmBranding";
 import api from "../../services/axiosInstance";
@@ -27,9 +26,6 @@ import {
 import useSaveShortcut from "../../hooks/useSaveShortcut";
 import {
   getTodayDate,
-  normalizeDisplayDateInput,
-  toDisplayDate,
-  toISODate,
 } from "../../utils/dateHelpers";
 import {
   round2,
@@ -280,28 +276,7 @@ const ChallanForm = () => {
   const itemDropdownListRef = useRef(null);
   const firstFieldRef = useRef(null);
   const challanFormRef = useRef(null);
-  const challanDatePickerRef = useRef(null);
   const itemHistoryInFlightRef = useRef(new Set());
-
-  const openChallanDatePicker = () => {
-    const picker = challanDatePickerRef.current;
-    if (!picker) return;
-    if (typeof picker.showPicker === "function") {
-      try {
-        picker.showPicker();
-        return;
-      } catch {
-        // Fall back for Safari/macOS browsers where showPicker rejects.
-      }
-    }
-    picker.focus();
-    picker.click();
-  };
-
-  const getNativeDateValue = (value) => {
-    const isoValue = toISODate(toDisplayDate(value) || value);
-    return /^\d{4}-\d{2}-\d{2}$/.test(isoValue) ? isoValue : "";
-  };
 
   const [challan, setChallan] = useState({
     party: "",
@@ -2556,43 +2531,18 @@ const ChallanForm = () => {
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Date
             </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={toDisplayDate(challan.date) || challan.date}
-                onChange={(e) => {
-                  const value = normalizeDisplayDateInput(e.target.value);
-                  setChallan((prev) => ({
-                    ...prev,
-                    date: toISODate(value) || value,
-                  }));
-                }}
-                placeholder="dd/mm/yyyy"
-                className="w-full px-3 py-2 pr-10 border rounded-md text-sm"
-              />
-              <button
-                type="button"
-                onClick={openChallanDatePicker}
-                className="absolute inset-y-0 right-2 flex items-center text-gray-500 hover:text-gray-800 pointer-events-none"
-                aria-label="Pick challan date"
-              >
-                <FaCalendarAlt />
-              </button>
-              <input
-                ref={challanDatePickerRef}
-                type="date"
-                aria-label="Pick challan date"
-                value={getNativeDateValue(challan.date)}
-                onChange={(e) =>
-                  setChallan((prev) => ({
-                    ...prev,
-                    date: e.target.value,
-                  }))
-                }
-                className="absolute right-0 top-0 w-9 h-full opacity-0 cursor-pointer z-10"
-                tabIndex={-1}
-              />
-            </div>
+            <Input
+              type="date"
+              calendarButton
+              value={challan.date}
+              onChange={(value) =>
+                setChallan((prev) => ({
+                  ...prev,
+                  date: value,
+                }))
+              }
+              className="text-sm"
+            />
           </div>
           {/* Show All Fields Toggle */}
           {challan.party && (

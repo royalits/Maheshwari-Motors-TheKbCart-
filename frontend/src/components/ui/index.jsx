@@ -3,6 +3,7 @@ import {  FaSort, FaSortUp, FaSortDown, FaTrash, FaPlus, FaCalendarAlt } from 'r
 import {
   normalizeDisplayDateInput,
   toDisplayDate,
+  toISODateWithDay,
   toISODate,
 } from '../../utils/dateHelpers';
 
@@ -233,23 +234,78 @@ export const Input = React.forwardRef(({
   ...props
 }, ref) => {
   const hiddenDateRef = useRef(null);
+  const dateBaseValueRef = useRef(value);
+  const [dateDraft, setDateDraft] = useState(null);
 
   if (type === "date") {
     const isoValue = toISODate(value) || "";
-    const displayValue = toDisplayDate(value) || (typeof value === "string" ? value : "");
+    const displayValue =
+      dateDraft !== null ?
+        dateDraft
+      : toDisplayDate(value) ||
+        (typeof value === "string" ? value : "");
 
     const handleTextChange = (e) => {
       if (!onChange) return;
       const rawText = e.target.value;
       const normalized = normalizeDisplayDateInput(rawText);
-      const iso = toISODate(normalized);
-      onChange(iso || normalized, e);
+      const digits = rawText.replace(/\D/g, "");
+
+      if (!digits) {
+        setDateDraft("");
+        onChange("", e);
+        return;
+      }
+
+      if (digits.length <= 2) {
+        setDateDraft(digits);
+        return;
+      }
+
+      const explicitDate = /^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/.test(rawText.trim());
+      const iso =
+        explicitDate ? toISODate(rawText)
+        : digits.length === 8 ? toISODate(normalized)
+        : "";
+      if (iso) {
+        dateBaseValueRef.current = iso;
+        setDateDraft(null);
+        onChange(iso, e);
+        return;
+      }
+
+      setDateDraft(normalized || rawText);
+    };
+
+    const handleTextBlur = (e) => {
+      if (dateDraft !== null) {
+        const digits = dateDraft.replace(/\D/g, "");
+        const isDayOnly = /^\d{1,2}$/.test(digits);
+        const iso =
+          isDayOnly ?
+            toISODateWithDay(
+              digits,
+              toISODate(value) || dateBaseValueRef.current,
+            )
+          : toISODate(dateDraft);
+
+        if (iso) {
+          dateBaseValueRef.current = iso;
+          setDateDraft(null);
+          onChange?.(iso, e);
+        } else {
+          setDateDraft(null);
+        }
+      }
+      onBlur?.(e);
     };
 
     const handlePickerChange = (e) => {
       if (!onChange) return;
       const iso = e.target.value;
       if (!iso) return;
+      dateBaseValueRef.current = iso;
+      setDateDraft(null);
       onChange(iso, e);
     };
 
@@ -286,10 +342,14 @@ export const Input = React.forwardRef(({
           type="text"
           value={displayValue}
           onChange={handleTextChange}
-          onFocus={onFocus}
-          onBlur={onBlur}
+          onFocus={(e) => {
+            dateBaseValueRef.current = value;
+            onFocus?.(e);
+          }}
+          onBlur={handleTextBlur}
           onKeyDown={handleKeyDownInternal}
           placeholder={placeholder || "dd/mm/yyyy"}
+          title={props.title || "Enter only the day to keep the current month and year"}
           disabled={disabled}
           className={`w-full pl-3 pr-10 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100 ${
             error ? 'border-red-300' : 'border-gray-300'
@@ -303,7 +363,6 @@ export const Input = React.forwardRef(({
           aria-label="Pick date"
           value={isoValue}
           onChange={handlePickerChange}
-          onInput={handlePickerChange}
           disabled={disabled}
           className={`absolute right-0 top-0 w-9 h-full opacity-0 cursor-pointer z-10 ${
             calendarButton ? "pointer-events-none" : ""

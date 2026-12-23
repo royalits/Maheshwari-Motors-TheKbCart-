@@ -70,6 +70,41 @@ describe("Input date calendar button", () => {
     expect(getDatePickers()[0]).toHaveValue("2026-11-05");
   });
 
+  it("changes only the day when a short day value is entered", () => {
+    const onChange = vi.fn();
+    render(
+      <Input
+        type="date"
+        value="2026-12-23"
+        onChange={onChange}
+      />,
+    );
+    const textInput = screen.getByPlaceholderText("dd/mm/yyyy");
+
+    fireEvent.change(textInput, { target: { value: "15" } });
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.blur(textInput);
+    expect(onChange).toHaveBeenCalledWith("2026-12-15", expect.anything());
+  });
+
+  it("does not apply an invalid day to the existing month", () => {
+    const onChange = vi.fn();
+    render(
+      <Input
+        type="date"
+        value="2026-02-23"
+        onChange={onChange}
+      />,
+    );
+    const textInput = screen.getByPlaceholderText("dd/mm/yyyy");
+
+    fireEvent.change(textInput, { target: { value: "31" } });
+    fireEvent.blur(textInput);
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("opens the picker from keyboard activation of the calendar button", () => {
     render(<Input type="date" calendarButton value="" onChange={vi.fn()} />);
     const showPicker = mockShowPicker(getDatePickers()[0]);
