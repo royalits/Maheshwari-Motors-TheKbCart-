@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import ExcelJS from "exceljs";
 import {
   buildGstReportPdfDoc,
   computeGstTotals,
@@ -7,6 +8,7 @@ import {
   GST_PDF_COLUMN_WIDTHS,
   GST_PDF_MARGIN_X,
 } from "../gstReport";
+import { buildGstReportExcel } from "../gstReportExcel";
 
 const sampleMeta = {
   firmName: "MAHESHWARI AUTO AGENCY",
@@ -109,5 +111,34 @@ describe("gstReport helpers and PDF export", () => {
     expect(purchaseSubtotal.cells[12].text.join("")).toBe("1,000");
     expect(purchaseSubtotal.cells[12].x).toBeCloseTo(footRow.cells[12].x, 2);
     expect(purchaseSubtotal.cells[19].x).toBeCloseTo(footRow.cells[19].x, 2);
+  });
+
+  it("exports filtered rows with one bill amount per voucher and a total", async () => {
+    const rows = [
+      makeRow({ displayBillAmount: 500 }),
+      makeRow({
+        showBillAmount: false,
+        displayBillAmount: 0,
+      }),
+      makeRow({
+        type: "Purchase",
+        docKey: "bill:2",
+        displayBillAmount: 1180,
+      }),
+    ];
+    const buffer = await buildGstReportExcel({
+      displayRows: rows,
+      totals: computeGstTotals(rows),
+    });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer);
+    const worksheet = workbook.getWorksheet("GST Report");
+
+    expect(worksheet.getCell("A1").value).toBe("Transaction Type");
+    expect(worksheet.getCell("U1").value).toBe("Net Amount (Bill)");
+    expect(worksheet.getCell("U2").value).toBe(500);
+    expect(worksheet.getCell("U3").value).toBeNull();
+    expect(worksheet.getCell("U4").value).toBe(1180);
+    expect(worksheet.getCell("U5").value).toBe(1680);
   });
 });

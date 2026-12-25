@@ -7,11 +7,10 @@ import {
   FaCamera,
   FaChevronDown,
   FaChevronUp,
-  FaCalendarAlt,
   FaPlus,
   FaSpinner,
 } from "react-icons/fa";
-import { Button, SearchableSelect } from "../../components/ui";
+import { Button, Input, SearchableSelect } from "../../components/ui";
 import useStore from "../../store";
 import { Modal } from "../../components/common";
 import BillGunScanner from "../../components/BillGunScanner";
@@ -48,16 +47,14 @@ import {
   getEntityId,
   normalizeContact,
   normalizeItem,
+  fetchAllPages,
 } from "../../services/apiUtils";
 import {
   resolveItemFromScan,
   shouldResolveScannerInput,
 } from "../../utils/itemScan";
 import useSaveShortcut from "../../hooks/useSaveShortcut";
-import {
-  getTodayDisplayDate,
-  normalizeDisplayDateInput,
-} from "../../utils/dateHelpers";
+import { getTodayDisplayDate } from "../../utils/dateHelpers";
 import {
   round2,
   roundNetAmount,
@@ -497,7 +494,6 @@ const BillForm = () => {
   const itemDropdownListRef = useRef(null);
   const firstFieldRef = useRef(null);
   const billFormRef = useRef(null);
-  const billDatePickerRef = useRef(null);
   const itemHistoryInFlightRef = useRef(new Set());
   const processedRouteScanRef = useRef("");
   const processedBillCloneRef = useRef("");
@@ -505,20 +501,6 @@ const BillForm = () => {
   const lastSuggestedBillNoRef = useRef("");
   const userEditedBillNoRef = useRef(false);
    const effectiveGstType = isFirmGST ? 1 : 0;
-  const openBillDatePicker = () => {
-    const picker = billDatePickerRef.current;
-    if (!picker) return;
-    if (typeof picker.showPicker === "function") {
-      try {
-        picker.showPicker();
-        return;
-      } catch {
-        // Fall back for Safari/macOS browsers where showPicker rejects.
-      }
-    }
-    picker.focus();
-    picker.click();
-  };
   const [isResolvingScannerInput, setIsResolvingScannerInput] = useState(false);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -1051,14 +1033,18 @@ const BillForm = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [pRes, sRes, iRes, brandRes, aRes, tRes, bRes, lRes, billRes] =
+        const [pRes, suppliersList, iRes, brandRes, aRes, tRes, bRes, lRes, billRes] =
           await Promise.all([
             api.get("/contacts/parties", {
               params: { page: 1, limit: 2000, include_books: true },
             }),
-            api.get("/contacts/suppliers", {
-              params: { page: 1, limit: 2000, include_books: true },
-            }),
+            fetchAllPages(
+              api,
+              "/contacts/suppliers",
+              { include_books: true },
+              200,
+              { skipCache: true },
+            ),
             api.get("/items", { params: { page: 1, limit: 50, search: "" } }),
             api.get("/brands", { params: { page: 1, limit: 200 } }),
             api.get("/agents", { params: { page: 1, limit: 200 } }),
@@ -1105,7 +1091,7 @@ const BillForm = () => {
             agent: normalized.agent_id || party.agent || party.agent_id || null,
           };
         });
-        const suppliersData = getResponseList(sRes).map((supplier) => {
+        const suppliersData = suppliersList.map((supplier) => {
           const normalized = normalizeContact(supplier);
           return {
             ...buildPrintableContact(supplier, normalized),
@@ -4608,45 +4594,19 @@ const BillForm = () => {
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Invoice Date
             </label>
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="dd/mm/yyyy"
-                value={bill.date}
-                disabled={isEditMode && editLockInfo.isPaidLocked}
-                onChange={(e) => {
-                  setBill((prev) => ({
-                    ...prev,
-                    date: normalizeDisplayDateInput(e.target.value),
-                  }));
-                }}
-                className="w-full px-3 py-2 pr-10 border rounded-md text-sm disabled:bg-gray-100 disabled:cursor-not-allowed"
-              />
-              <button
-                type="button"
-                disabled={isEditMode && editLockInfo.isPaidLocked}
-                onClick={openBillDatePicker}
-                className="absolute inset-y-0 right-2 flex items-center text-gray-500 hover:text-gray-800 pointer-events-none"
-                aria-label="Pick invoice date"
-              >
-                <FaCalendarAlt />
-              </button>
-              <input
-                ref={billDatePickerRef}
-                type="date"
-                aria-label="Pick invoice date"
-                disabled={isEditMode && editLockInfo.isPaidLocked}
-                value={convertDateToISO(bill.date)}
-                onChange={(e) =>
-                  setBill((prev) => ({
-                    ...prev,
-                    date: convertDateFromISO(e.target.value),
-                  }))
-                }
-                className="absolute right-0 top-0 w-9 h-full opacity-0 cursor-pointer z-10 disabled:pointer-events-none"
-                tabIndex={-1}
-              />
-            </div>
+            <Input
+              type="date"
+              calendarButton
+              value={bill.date}
+              onChange={(value) =>
+                setBill((prev) => ({
+                  ...prev,
+                  date: convertDateFromISO(value) || value,
+                }))
+              }
+              disabled={isEditMode && editLockInfo.isPaidLocked}
+              className="text-sm disabled:bg-gray-100 disabled:cursor-not-allowed"
+            />
           </div>
           <div className="flex items-end">
             <button

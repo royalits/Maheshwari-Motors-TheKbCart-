@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import api from "../../../services/axiosInstance";
 import OutStandings from "../OutStandings";
@@ -49,6 +49,15 @@ const renderSettlement = () =>
       <OutStandings isEmbedded initialContact="contact-1" lockContact />
     </MemoryRouter>,
   );
+
+const WorkflowState = () => {
+  const location = useLocation();
+  return (
+    <output data-testid="workflow-state">
+      {JSON.stringify(location.state?.transactionMasterWorkflow)}
+    </output>
+  );
+};
 
 describe("settlement discount entry", () => {
   it("keeps decimal typing and the draft when allocation changes", async () => {
@@ -119,5 +128,35 @@ describe("settlement discount entry", () => {
     expect(discount).toHaveValue("5.25");
     expect(within(row).getByRole("spinbutton")).toHaveValue(94.75);
     expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
+it("returns to the transaction details when settlement is cancelled", async () => {
+  const transaction = { _id: "transaction-1", amount: 100 };
+  render(
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: "/transactions/outstandings",
+          state: { transactionMasterReturn: { transaction } },
+        },
+      ]}
+    >
+      <Routes>
+        <Route path="/transactions/outstandings" element={<OutStandings />} />
+        <Route
+          path="/masters/transaction-master"
+          element={<WorkflowState />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+  await waitFor(() => {
+    expect(screen.getByTestId("workflow-state")).toHaveTextContent(
+      JSON.stringify({ action: "showTransaction", transaction }),
+    );
   });
 });

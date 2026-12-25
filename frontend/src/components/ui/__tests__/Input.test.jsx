@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Input } from "../index";
+import { Input as FormInput } from "../FormComponents";
 
 const getDatePickers = () => screen.getAllByLabelText("Pick date");
 const getCalendarButtons = () =>
@@ -16,6 +17,24 @@ const mockShowPicker = (picker) => {
 };
 
 describe("Input date calendar button", () => {
+  it("shows a working calendar button by default", () => {
+    render(<Input type="date" value="" onChange={vi.fn()} />);
+    const showPicker = mockShowPicker(getDatePickers()[0]);
+
+    fireEvent.click(getCalendarButtons()[0]);
+
+    expect(showPicker).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the calendar button enabled through the shared form Input", () => {
+    render(<FormInput type="date" value="" onChange={vi.fn()} />);
+    const showPicker = mockShowPicker(getDatePickers()[0]);
+
+    fireEvent.click(getCalendarButtons()[0]);
+
+    expect(showPicker).toHaveBeenCalledOnce();
+  });
+
   it("opens only its associated picker on each click", () => {
     render(
       <>
@@ -68,6 +87,41 @@ describe("Input date calendar button", () => {
 
     fireEvent.click(getCalendarButtons()[0]);
     expect(getDatePickers()[0]).toHaveValue("2026-11-05");
+  });
+
+  it("changes only the day when a short day value is entered", () => {
+    const onChange = vi.fn();
+    render(
+      <Input
+        type="date"
+        value="2026-12-23"
+        onChange={onChange}
+      />,
+    );
+    const textInput = screen.getByPlaceholderText("dd/mm/yyyy");
+
+    fireEvent.change(textInput, { target: { value: "15" } });
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.blur(textInput);
+    expect(onChange).toHaveBeenCalledWith("2026-12-15", expect.anything());
+  });
+
+  it("does not apply an invalid day to the existing month", () => {
+    const onChange = vi.fn();
+    render(
+      <Input
+        type="date"
+        value="2026-02-23"
+        onChange={onChange}
+      />,
+    );
+    const textInput = screen.getByPlaceholderText("dd/mm/yyyy");
+
+    fireEvent.change(textInput, { target: { value: "31" } });
+    fireEvent.blur(textInput);
+
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("opens the picker from keyboard activation of the calendar button", () => {

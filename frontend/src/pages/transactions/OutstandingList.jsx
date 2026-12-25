@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { FaPrint } from "react-icons/fa";
-import { FaTrash } from "react-icons/fa6";
+import { FaPrint, FaUndo } from "react-icons/fa";
 import { Button, Input, Select } from "../../components/ui";
 import useStore from "../../store";
 import api from "../../services/axiosInstance";
@@ -64,8 +63,7 @@ const OutstandingList = () => {
   const [loadingBills, setLoadingBills] = useState(false);
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [discountingBillId, setDiscountingBillId] = useState("");
-  const [deletingBillIds, setDeletingBillIds] = useState(new Set());
-  const [selectedBillIds, setSelectedBillIds] = useState(new Set());
+  const [undoingSettlementBillId, setUndoingSettlementBillId] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [bills, setBills] = useState([]);
   const [multiPartyData, setMultiPartyData] = useState([]);
@@ -135,7 +133,6 @@ const OutstandingList = () => {
       setBills([]);
       setSummary(null);
       setPaymentHistory([]);
-      setSelectedBillIds(new Set());
       return;
     }
 
@@ -148,6 +145,7 @@ const OutstandingList = () => {
         );
         const summaryData = getResponseData(summaryRes) || {};
         setSummary({
+          contactId: selectedContact,
           totalDue: toNumber(summaryData.total_due || 0, 0),
           totalPaid: toNumber(summaryData.total_paid || 0, 0),
           totalDiscount: toNumber(summaryData.total_discount || 0, 0),
@@ -223,7 +221,6 @@ const OutstandingList = () => {
         });
 
         setBills(sortBillsChronological(mappedBills));
-        setSelectedBillIds(new Set());
         setBillsPagination((prev) => ({
           ...prev,
           totalPages: meta.totalPages || 1,
@@ -522,7 +519,6 @@ const OutstandingList = () => {
   // Handle tab change
   const handleTabChange = (tab) => {
     setActiveTab(tab);
-    setSelectedBillIds(new Set());
     setBillsPagination((prev) => ({ ...prev, page: 1 })); // Reset bills pagination
     setHistoryPagination((prev) => ({ ...prev, page: 1 })); // Reset history pagination
   };
@@ -753,8 +749,6 @@ const OutstandingList = () => {
       String(billOrId?.id || "")
     : String(billOrId || "");
 
-  const isBillSelectable = (bill) => Boolean(getBillId(bill)) && !bill.isTransaction && bill.status !== "on_account";
-
   const getBillSortTime = (bill) => {
     const rawDate = bill?.date || bill?.createdAt || bill?.created_at || "";
     if (!rawDate) return 0;
@@ -784,12 +778,6 @@ const OutstandingList = () => {
       if (noDiff !== 0) return noDiff;
       return String(left.billNo || "").localeCompare(String(right.billNo || ""), undefined, { numeric: true });
     });
-
-  const isBillDeletable = (bill) =>
-    Boolean(getBillId(bill)) &&
-    toNumber(bill?.paidAmount, 0) <= 0.009 &&
-    toNumber(bill?.returnAmount, 0) <= 0.009 &&
-    toNumber(bill?.settlementDiscount, 0) <= 0.009;
 
   const isBillSettlementUndoable = (bill) =>
     Boolean(getBillId(bill)) &&
@@ -862,114 +850,28 @@ const OutstandingList = () => {
     }
   };
 
-  const toggleBillSelection = (billId) => {
-    const normalizedBillId = getBillId(billId);
-    const bill = bills.find((row) => getBillId(row) === normalizedBillId);
-    if (!isBillSelectable(bill)) return;
-
-    setSelectedBillIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(normalizedBillId)) next.delete(normalizedBillId);
-      else next.add(normalizedBillId);
-      return next;
-    });
-  };
-
-  const toggleAllVisibleBills = () => {
-    const billIds = bills.filter(isBillSelectable).map(getBillId);
-    const allSelected =
-      billIds.length > 0 &&
-      billIds.every((billId) => selectedBillIds.has(billId));
-
-    setSelectedBillIds((prev) => {
-      const next = new Set();
-      const activeIds = new Set(billIds);
-      prev.forEach((billId) => {
-        if (!activeIds.has(billId)) next.add(billId);
-      });
-      billIds.forEach((billId) => {
-        if (allSelected) next.delete(billId);
-        else next.add(billId);
-      });
-      return next;
-    });
-  };
-
-  const deleteBillsByIds = async (billIds) => {
-    const billMap = new Map(bills.map((bill) => [getBillId(bill), bill]));
-    const ids = [...new Set(billIds.map(getBillId))].filter((billId) =>
-      billMap.has(billId),
-    );
-    if (!ids.length) return;
-
-    const undoCount = ids.filter((billId) =>
-      isBillSettlementUndoable(billMap.get(billId)),
-    ).length;
-    const deleteCount = ids.length - undoCount;
+  const undoBillSettlement = async (bill) => {
+    if (!isBillSettlementUndoable(bill)) return;
 
     const confirmed = window.confirm(
-      undoCount && deleteCount ?
-        `Delete ${deleteCount} due bill(s) and undo ${undoCount} settled bill(s)?`
-      : undoCount ?
-        ids.length === 1 ?
-          "Undo settlement for selected bill?"
-        : `Undo settlement for ${ids.length} selected bills?`
-      : ids.length === 1 ? "Delete selected bill?"
-      : `Delete ${ids.length} selected bills?`,
+      `Undo settlement for bill ${bill.billNo}?`,
     );
     if (!confirmed) return;
 
-    setDeletingBillIds((prev) => new Set([...prev, ...ids]));
-    const results = await Promise.allSettled(
-      ids.map((billId) => {
-        const bill = billMap.get(billId);
-        if (isBillSettlementUndoable(bill)) {
-          return api.post(`/bills/${billId}/undo-settlement`);
-        }
-        return api.delete(`/bills/${billId}`);
-      }),
-    );
-    const deletedIds = ids.filter(
-      (_, index) => results[index].status === "fulfilled",
-    );
-    const failed = results.length - deletedIds.length;
-
-    setDeletingBillIds((prev) => {
-      const next = new Set(prev);
-      ids.forEach((billId) => next.delete(billId));
-      return next;
-    });
-    setSelectedBillIds((prev) => {
-      const next = new Set(prev);
-      deletedIds.map(getBillId).forEach((billId) => next.delete(billId));
-      return next;
-    });
-
-    if (deletedIds.length) {
-      setBills((prev) =>
-        prev.filter((bill) => !deletedIds.includes(getBillId(bill))),
-      );
+    setUndoingSettlementBillId(bill.id);
+    try {
+      await api.post(`/bills/${bill.id}/undo-settlement`);
+      setBills((prev) => prev.filter((row) => row.id !== bill.id));
       setRefreshKey((prev) => prev + 1);
+      showToast("Settlement undone", "success");
+    } catch (error) {
+      console.error("Failed to undo bill settlement:", error);
       showToast(
-        undoCount ?
-          deletedIds.length === 1 ?
-            "Settlement undone"
-          : `${deletedIds.length} bill actions completed`
-        : deletedIds.length === 1 ? "Bill deleted"
-        : `${deletedIds.length} bills deleted`,
-        "success",
-      );
-    }
-
-    if (failed) {
-      const firstRejected = results.find(
-        (result) => result.status === "rejected",
-      );
-      showToast(
-        firstRejected?.reason?.response?.data?.message ||
-          `${failed} bill(s) could not be deleted`,
+        error?.response?.data?.message || "Failed to undo settlement",
         "error",
       );
+    } finally {
+      setUndoingSettlementBillId("");
     }
   };
 
@@ -1425,7 +1327,12 @@ const OutstandingList = () => {
                             {contact.name}
                           </div>
                           <div className="text-xs text-gray-500">
-                            Balance: {formatRs(contact.balance)}
+                            Balance:{" "}
+                            {formatRs(
+                              summary?.contactId === contact.id ?
+                                summary.totalDue
+                              : contact.balance,
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1749,19 +1656,6 @@ const OutstandingList = () => {
                       </button>
                     ))}
                   </div>
-                  {selectedBillIds.size > 0 && (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => deleteBillsByIds([...selectedBillIds])}
-                      loading={[...selectedBillIds].some((billId) =>
-                        deletingBillIds.has(billId),
-                      )}
-                    >
-                      <FaTrash className="mr-2 h-3.5 w-3.5" />
-                      Delete ({selectedBillIds.size})
-                    </Button>
-                  )}
                 </div>
 
                 {loadingBills ?
@@ -1817,23 +1711,6 @@ const OutstandingList = () => {
                     <table className="w-full text-sm">
                       <thead className="bg-gray-100 text-gray-700 sticky top-0 z-20 shadow-sm">
                         <tr>
-                          {canWrite && (
-                            <th className="text-center px-3 py-2 w-10">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  bills.some(isBillSelectable) &&
-                                  bills
-                                    .filter(isBillSelectable)
-                                    .every((bill) =>
-                                      selectedBillIds.has(getBillId(bill)),
-                                    )
-                                }
-                                onChange={toggleAllVisibleBills}
-                                className="w-3.5 h-3.5 accent-red-600"
-                              />
-                            </th>
-                          )}
                           <th className="text-center px-3 py-2 whitespace-nowrap">
                             Date
                           </th>
@@ -1875,7 +1752,7 @@ const OutstandingList = () => {
                         {(activeTab === "due" ? bills : bills).length === 0 ?
                           <tr>
                             <td
-                              colSpan={canWrite ? 12 : 10}
+                              colSpan={canWrite ? 11 : 10}
                               className="px-3 py-4 text-sm text-gray-500"
                             >
                               No bills found.
@@ -1898,26 +1775,6 @@ const OutstandingList = () => {
 
                                 return (
                                   <tr key={bill.id} className="border-t">
-                                    {canWrite && (
-                                      <td className="px-3 py-2 text-center">
-                                        <input
-                                          type="checkbox"
-                                          checked={selectedBillIds.has(
-                                            getBillId(bill),
-                                          )}
-                                          disabled={!isBillSelectable(bill)}
-                                          onChange={() =>
-                                            toggleBillSelection(bill.id)
-                                          }
-                                          className="w-3.5 h-3.5 accent-red-600 disabled:opacity-40"
-                                          title={
-                                            isBillSelectable(bill) ?
-                                              "Select bill"
-                                            : "Bill cannot be selected"
-                                          }
-                                        />
-                                      </td>
-                                    )}
                                     <td className="px-3 py-2 text-center whitespace-nowrap">
                                       {formatDateDDMMYYYY(bill.date)}
                                     </td>
@@ -1997,24 +1854,23 @@ const OutstandingList = () => {
                                               <FaPrint className="h-3.5 w-3.5" />
                                             </Button>
                                           )}
-                                          <Button
-                                            size="sm"
-                                            variant="danger"
-                                            disabled={
-                                              !isBillSelectable(bill) ||
-                                              deletingBillIds.has(bill.id)
-                                            }
-                                            onClick={() =>
-                                              deleteBillsByIds([bill.id])
-                                            }
-                                            title={
-                                              isBillSettlementUndoable(bill) ?
-                                                "Undo settlement"
-                                              : "Delete bill"
-                                            }
-                                          >
-                                            <FaTrash className="h-3.5 w-3.5" />
-                                          </Button>
+                                          {isBillSettlementUndoable(bill) && (
+                                            <Button
+                                              size="sm"
+                                              variant="outline"
+                                              disabled={
+                                                undoingSettlementBillId ===
+                                                bill.id
+                                              }
+                                              onClick={() =>
+                                                undoBillSettlement(bill)
+                                              }
+                                              title="Undo settlement"
+                                              aria-label="Undo settlement"
+                                            >
+                                              <FaUndo className="h-3.5 w-3.5" />
+                                            </Button>
+                                          )}
                                         </div>
                                         )}
                                       </td>

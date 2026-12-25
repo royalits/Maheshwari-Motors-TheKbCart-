@@ -140,7 +140,7 @@ class AutoBillService {
     return Math.floor(value);
   }
 
-  async _validateParty(partyId, userId) {
+  async _validateAutomationContact(partyId, userId) {
     if (!partyId || !mongoose.Types.ObjectId.isValid(partyId)) {
       throw ApiError.badRequest("Invalid party_id");
     }
@@ -148,13 +148,13 @@ class AutoBillService {
     const contact = await Contact.findOne({
       _id: partyId,
       user_id: userId,
-      type: "party",
+      type: { $in: ["party", "book"] },
     })
       .select("_id name user_id")
       .lean();
 
     if (!contact) {
-      throw ApiError.badRequest("Party not found for this firm");
+      throw ApiError.badRequest("Party or book not found for this firm");
     }
 
     return contact;
@@ -173,7 +173,7 @@ class AutoBillService {
     }
 
     const partyId = rule.party_id?._id?.toString() || rule.party_id?.toString();
-    await this._validateParty(partyId, userId);
+    await this._validateAutomationContact(partyId, userId);
 
     return rule;
   }
@@ -181,7 +181,7 @@ class AutoBillService {
   async getRules(userId, query) {
     const partyIds = await Contact.find({
       user_id: userId,
-      type: "party",
+      type: { $in: ["party", "book"] },
     })
       .select("_id")
       .lean();
@@ -232,7 +232,7 @@ class AutoBillService {
     const partyId = this._resolvePartyId(
       ruleData.party_id || ruleData.contact_id,
     );
-    await this._validateParty(partyId, userId);
+    await this._validateAutomationContact(partyId, userId);
 
     const fromDate = this._resolveDate(ruleData.from_date, "from_date", {
       required: true,
@@ -282,7 +282,7 @@ class AutoBillService {
       const partyId = this._resolvePartyId(
         updateData.party_id || updateData.contact_id,
       );
-      await this._validateParty(partyId, userId);
+      await this._validateAutomationContact(partyId, userId);
       updates.party_id = partyId;
     }
 

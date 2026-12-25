@@ -1,11 +1,5 @@
-import React, { useRef } from 'react';
-import { SearchableSelect } from './index';
-import { FaCalendarAlt } from 'react-icons/fa';
-import {
-  normalizeDisplayDateInput,
-  toDisplayDate,
-  toISODate,
-} from '../../utils/dateHelpers';
+import React from 'react';
+import { Input as SharedInput, SearchableSelect } from './index';
 
 export const FormField = ({ label, error, required, children, className = "" }) => (
   <div className={`space-y-1 ${className}`}>
@@ -20,102 +14,15 @@ export const FormField = ({ label, error, required, children, className = "" }) 
   </div>
 );
 
-export const Input = React.forwardRef(({ error, allowSpaces = true, allowZero = true, allowNegative = false, trimSpaces = true, calendarButton = false, ...props }, ref) => {
-  const hiddenDateRef = useRef(null);
-
+export const Input = React.forwardRef(({ error, allowSpaces = true, allowZero = true, allowNegative = false, trimSpaces = true, calendarButton = true, ...props }, ref) => {
   if (props.type === 'date') {
-    const isoValue = toISODate(props.value) || '';
-    const displayValue = toDisplayDate(props.value) || (typeof props.value === 'string' ? props.value : '');
-
-    const handleTextChange = (e) => {
-      if (!props.onChange) return;
-      const rawText = e.target.value;
-      const normalized = normalizeDisplayDateInput(rawText);
-      const iso = toISODate(normalized);
-      props.onChange(iso || normalized, e);
-    };
-
-    const handlePickerChange = (e) => {
-      if (!props.onChange) return;
-      const iso = e.target.value;
-      if (!iso) return;
-      props.onChange(iso, e);
-    };
-
-    const openPickerSafely = () => {
-      if (props.disabled || !hiddenDateRef.current) return;
-      if (typeof hiddenDateRef.current.showPicker === 'function') {
-        try {
-          hiddenDateRef.current.showPicker();
-        } catch {
-          hiddenDateRef.current.click();
-        }
-      } else {
-        hiddenDateRef.current.click();
-      }
-    };
-
-    const handleKeyDownInternal = (e) => {
-      if (props.onKeyDown) props.onKeyDown(e);
-      if (e.key === 'ArrowDown' || (e.altKey && e.key === 'ArrowDown')) {
-        e.preventDefault();
-        openPickerSafely();
-      }
-    };
-
     return (
-      <div className={`relative inline-flex items-center w-full ${props.disabled ? 'opacity-70 cursor-not-allowed' : ''}`}>
-        <input
-          {...props}
-          ref={ref}
-          type="text"
-          value={displayValue}
-          onChange={handleTextChange}
-          onFocus={props.onFocus}
-          onBlur={props.onBlur}
-          onKeyDown={handleKeyDownInternal}
-          placeholder={props.placeholder || 'dd/mm/yyyy'}
-          className={`w-full pl-3 pr-10 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-            error ? 'border-red-300' : 'border-gray-300'
-          } ${props.className || ''}`}
-        />
-        <input
-          ref={hiddenDateRef}
-          type="date"
-          tabIndex={-1}
-          aria-label="Pick date"
-          value={isoValue}
-          onChange={handlePickerChange}
-          onInput={handlePickerChange}
-          disabled={props.disabled}
-          className={`absolute right-0 top-0 w-9 h-full opacity-0 cursor-pointer z-10 ${
-            calendarButton ? 'pointer-events-none' : ''
-          }`}
-        />
-        {calendarButton ?
-          <button
-            type="button"
-            onPointerDown={(event) => {
-              if (event.button === 0) openPickerSafely();
-            }}
-            onClick={(event) => {
-              if (event.detail === 0) openPickerSafely();
-            }}
-            disabled={props.disabled}
-            aria-label="Choose date"
-            title="Choose date"
-            className="absolute right-0 top-0 flex h-full w-9 items-center justify-center text-gray-500 transition-colors hover:text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 z-10"
-          >
-            <FaCalendarAlt className="w-4 h-4" />
-          </button>
-        : <div
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-gray-500 pointer-events-none transition-colors"
-            title="Choose date"
-          >
-            <FaCalendarAlt className="w-4 h-4" />
-          </div>
-        }
-      </div>
+      <SharedInput
+        {...props}
+        ref={ref}
+        error={error}
+        calendarButton={calendarButton}
+      />
     );
   }
 
