@@ -314,3 +314,144 @@ export const buildGstReportPdfDoc = ({
 
   return doc;
 };
+
+const escapeHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+export const buildGstReportExcelHtml = ({
+  displayRows = [],
+  totals = computeGstTotals(displayRows),
+  selectedType = "all",
+  subtitle = "",
+}) => {
+  const headers = [
+    "Date",
+    "Vno",
+    "Invoice / Bill No",
+    "Ac Name",
+    "GSTIN",
+    "Item",
+    "HSN",
+    "Pcs",
+    "Rate",
+    "Dis%",
+    "SpDis%",
+    "Item Disc",
+    "Taxable",
+    "GST%",
+    "GST Amt",
+    "SGST",
+    "CGST",
+    "IGST",
+    "Net",
+    "Net Amt (Bill)",
+  ];
+
+  const textCols = new Set([0, 1, 2, 3, 4, 5, 6]);
+  const renderEntryCells = (row) => {
+    const vals = [
+      formatGstReportDate(row.date),
+      row.vno || "-",
+      row.billNo || "-",
+      row.acName || "-",
+      row.gstin || "-",
+      row.itemName || "-",
+      row.hsnCode || "-",
+      toNumber(row.pcs, 0),
+      toNumber(row.rate, 0),
+      toNumber(row.dis, 0),
+      toNumber(row.spDis, 0),
+      toNumber(row.itemDiscount, 0),
+      toNumber(row.taxableAmount, 0),
+      toNumber(row.gstPercent, 0),
+      toNumber(row.gstAmount, 0),
+      toNumber(row.sgstAmount, 0),
+      toNumber(row.cgstAmount, 0),
+      toNumber(row.igstAmount, 0),
+      toNumber(row.net, 0),
+      toNumber(row.displayBillAmount, 0),
+    ];
+    return vals
+      .map((val, idx) =>
+        textCols.has(idx)
+          ? `<td style="mso-number-format:'\\@';">${escapeHtml(val)}</td>`
+          : `<td style="text-align:right;">${val}</td>`,
+      )
+      .join("");
+  };
+
+  const renderSummaryRow = (label, t) =>
+    `<tr style="font-weight:bold;background:#f1f5f9;">` +
+    `<td colspan="12">${escapeHtml(label)}</td>` +
+    `<td style="text-align:right;">${t.taxable}</td>` +
+    `<td></td>` +
+    `<td style="text-align:right;">${t.gst}</td>` +
+    `<td style="text-align:right;">${t.sgst}</td>` +
+    `<td style="text-align:right;">${t.cgst}</td>` +
+    `<td style="text-align:right;">${t.igst}</td>` +
+    `<td style="text-align:right;">${t.net}</td>` +
+    `<td style="text-align:right;">${t.billAmount}</td>` +
+    `</tr>`;
+
+  let bodyHtml = "";
+  if (String(selectedType || "").toLowerCase() === "all") {
+    const sections = groupGstRowsByType(displayRows);
+    sections.forEach((sec) => {
+      bodyHtml += `<tr style="font-weight:bold;background:#e2e8f0;"><td colspan="20">${escapeHtml(sec.title.toUpperCase())} (${sec.rows.length} items)</td></tr>`;
+      sec.rows.forEach((row) => {
+        bodyHtml += `<tr>${renderEntryCells(row)}</tr>`;
+      });
+      bodyHtml += renderSummaryRow(`SUBTOTAL (${sec.title.toUpperCase()})`, sec.totals);
+    });
+  } else {
+    displayRows.forEach((row) => {
+      bodyHtml += `<tr>${renderEntryCells(row)}</tr>`;
+    });
+  }
+
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /></head>
+<body>
+  <table border="1" cellspacing="0" cellpadding="4">
+    <thead>
+      <tr><th colspan="20" style="font-size:14px;text-align:left;">GST Report Details</th></tr>
+      ${subtitle ? `<tr><th colspan="20" style="font-size:11px;text-align:left;font-weight:normal;">${escapeHtml(subtitle)}</th></tr>` : ""}
+      <tr style="background:#e2e8f0;font-weight:bold;">${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr>
+    </thead>
+    <tbody>${bodyHtml}</tbody>
+    <tfoot>${renderSummaryRow("TOTAL", totals)}</tfoot>
+  </table>
+</body>
+</html>`;
+};
+
+export const exportGstReportExcel = ({
+  displayRows = [],
+  totals = computeGstTotals(displayRows),
+  selectedType = "all",
+  subtitle = "",
+  fileName = "GST_Report_Details.xls",
+}) => {
+  const html = buildGstReportExcelHtml({
+    displayRows,
+    totals,
+    selectedType,
+    subtitle,
+  });
+  const blob = new Blob([`\ufeff${html}`], {
+    type: "application/vnd.ms-excel;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};

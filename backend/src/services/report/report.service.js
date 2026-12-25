@@ -1525,8 +1525,14 @@ class ReportService {
       if (gstin && !contactGstin.toLowerCase().includes(gstin.toLowerCase()))
         continue;
 
+      const isBookContact =
+        String(contact.type || "").toLowerCase() === "book" ||
+        ["CASHBOOK", "BANKBOOK"].includes(contactName.toUpperCase());
+
       const isIntraState =
-        firmState && contactState && firmState === contactState;
+        isBookContact ||
+        !contactState ||
+        (firmState && contactState && firmState === contactState);
 
       for (const line of doc.items || []) {
         const item = this._isPopulatedObject(line.item_id, "item_name")

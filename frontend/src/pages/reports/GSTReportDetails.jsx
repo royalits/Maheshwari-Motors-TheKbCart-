@@ -6,10 +6,11 @@ import {
   getResponseData,
   toNumber,
 } from "../../services/apiUtils";
-import { FaPrint, FaSyncAlt } from "react-icons/fa";
+import { FaFileExcel, FaPrint, FaSyncAlt } from "react-icons/fa";
 import {
   buildGstReportPdfDoc,
   computeGstTotals,
+  exportGstReportExcel,
   formatGstReportDate,
   groupGstRowsByType,
 } from "../../utils/gstReport";
@@ -447,6 +448,25 @@ const GSTReportDetails = () => {
             className="flex items-center gap-2"
           >
             <FaSyncAlt /> Refresh
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (displayRows.length === 0) {
+                showToast("No GST report rows to export", "warning");
+                return;
+              }
+              exportGstReportExcel({
+                displayRows,
+                totals,
+                selectedType: filters.type,
+                subtitle: `Type: ${selectedTypeLabel} | Period: ${formatDate(filters.dateFrom)} to ${formatDate(filters.dateTo)}`,
+                fileName: `GST_Report_Details_${filters.dateFrom || "from"}_${filters.dateTo || "to"}.xls`,
+              });
+            }}
+            className="flex items-center gap-2"
+          >
+            <FaFileExcel /> Export Excel
           </Button>
           <Button onClick={handlePrint} className="flex items-center gap-2">
             <FaPrint /> Print

@@ -13,6 +13,75 @@ export const isBookContact = (contact = {}) =>
         )),
   );
 
+const normalizeStateName = (val) =>
+  String(val || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+
+const extractTwoDigitCode = (stateCode, gstin) => {
+  const raw = String(stateCode || "").trim();
+  if (/^\d{2}$/.test(raw)) return raw;
+  const g = String(gstin || "").trim();
+  return /^\d{2}/.test(g) ? g.slice(0, 2) : "";
+};
+
+export const resolveGstTaxSplit = ({
+  isGstBill = true,
+  taxTotal = 0,
+  contact = null,
+  partyState = "",
+  partyStateCode = "",
+  partyGstin = "",
+  firmState = "",
+  firmStateCode = "",
+  firmGstin = "",
+} = {}) => {
+  if (!isGstBill) {
+    return {
+      isInterState: false,
+      sgstAmount: 0,
+      cgstAmount: 0,
+      igstAmount: taxTotal,
+    };
+  }
+
+  if (isBookContact(contact)) {
+    return {
+      isInterState: false,
+      sgstAmount: taxTotal / 2,
+      cgstAmount: taxTotal / 2,
+      igstAmount: 0,
+    };
+  }
+
+  const pCode = extractTwoDigitCode(partyStateCode, partyGstin);
+  const fCode = extractTwoDigitCode(firmStateCode, firmGstin) || "24";
+  const pState = normalizeStateName(partyState);
+  const fState = normalizeStateName(firmState) || (fCode === "24" ? "gujarat" : "");
+
+  let isInterState = false;
+  if (pCode && fCode) {
+    isInterState = pCode !== fCode;
+  } else if (pState && fState) {
+    isInterState = pState !== fState;
+  }
+
+  return isInterState
+    ? {
+        isInterState: true,
+        sgstAmount: 0,
+        cgstAmount: 0,
+        igstAmount: taxTotal,
+      }
+    : {
+        isInterState: false,
+        sgstAmount: taxTotal / 2,
+        cgstAmount: taxTotal / 2,
+        igstAmount: 0,
+      };
+};
+
 export const resolveBillItemRemark = (remark, itemName) =>
   String(remark ?? "").trim() || String(itemName ?? "").trim() || "Item";
 
