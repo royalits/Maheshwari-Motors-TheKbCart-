@@ -10,6 +10,7 @@ import { FaFileExcel, FaPrint, FaSyncAlt } from "react-icons/fa";
 import {
   buildGstReportPdfDoc,
   computeGstTotals,
+  exportGstReportExcel,
   formatGstReportDate,
   groupGstRowsByType,
 } from "../../utils/gstReport";
