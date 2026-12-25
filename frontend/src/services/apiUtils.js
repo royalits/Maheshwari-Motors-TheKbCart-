@@ -23,13 +23,20 @@ export const getEntityId = (value) => {
   return value?._id || value?.id || "";
 };
 
-export const fetchAllPages = async (apiClient, url, params = {}, maxPages = 200) => {
+export const fetchAllPages = async (
+  apiClient,
+  url,
+  params = {},
+  maxPages = 200,
+  requestConfig = {},
+) => {
   let all = [];
   let page = 1;
   let hasMore = true;
 
   while (hasMore && page <= maxPages) {
     const res = await apiClient.get(url, {
+      ...requestConfig,
       params: { page, limit: 200, ...params },
     });
     const list = getResponseList(res);

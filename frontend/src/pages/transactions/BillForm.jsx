@@ -40,6 +40,7 @@ import {
   getEntityId,
   normalizeContact,
   normalizeItem,
+  fetchAllPages,
 } from "../../services/apiUtils";
 import {
   resolveItemFromScan,
@@ -1025,14 +1026,18 @@ const BillForm = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [pRes, sRes, iRes, brandRes, aRes, tRes, bRes, lRes, billRes] =
+        const [pRes, suppliersList, iRes, brandRes, aRes, tRes, bRes, lRes, billRes] =
           await Promise.all([
             api.get("/contacts/parties", {
               params: { page: 1, limit: 2000, include_books: true },
             }),
-            api.get("/contacts/suppliers", {
-              params: { page: 1, limit: 2000, include_books: true },
-            }),
+            fetchAllPages(
+              api,
+              "/contacts/suppliers",
+              { include_books: true },
+              200,
+              { skipCache: true },
+            ),
             api.get("/items", { params: { page: 1, limit: 50, search: "" } }),
             api.get("/brands", { params: { page: 1, limit: 200 } }),
             api.get("/agents", { params: { page: 1, limit: 200 } }),
@@ -1079,7 +1084,7 @@ const BillForm = () => {
             agent: normalized.agent_id || party.agent || party.agent_id || null,
           };
         });
-        const suppliersData = getResponseList(sRes).map((supplier) => {
+        const suppliersData = suppliersList.map((supplier) => {
           const normalized = normalizeContact(supplier);
           return {
             ...buildPrintableContact(supplier, normalized),
